@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Piano Spartiti</title>
+  <meta name="description" content="Studia il pianoforte con i tuoi spartiti MusicXML: ascolto, diteggiatura ed esercizio.">
+  <meta name="theme-color" content="#1b2a4a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Piano Spartiti">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.9/build/opensheetmusicdisplay.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🎹</span>
+      <span id="pieceTitle">Piano Spartiti</span>
+    </div>
+    <nav class="tools">
+      <label class="btn" title="Apri uno spartito MusicXML, .mxl o PDF">📂 <span class="t">Apri</span>
+        <input type="file" id="fileInput" accept=".xml,.musicxml,.mxl,.pdf,application/pdf,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,text/xml" hidden>
+      </label>
+      <button class="btn" id="btnExample" title="Carica l'esempio Inno alla gioia">🎼 <span class="t">Esempio</span></button>
+      <button class="btn" id="btnHands" title="Scegli le mani" disabled>✋ <span class="t">Mani</span></button>
+      <div class="seg" role="tablist">
+        <button class="on" data-mode="listen" role="tab">🎧 <span class="t">Ascolto</span></button>
+        <button data-mode="practice" role="tab">🎯 <span class="t">Esercizio</span></button>
+      </div>
+      <button class="btn" id="btnMic" title="Usa il microfono per riconoscere le note">🎤 <span class="t">Microfono</span></button>
+      <span class="pill" id="inputStatus" title="Ingresso attivo">👆 Tocco</span>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section id="welcome">
+      <h1>Benvenuto in Piano Spartiti</h1>
+      <p>Carica uno spartito <b>MusicXML</b> (<code>.musicxml</code>, <code>.xml</code>) o compresso (<code>.mxl</code>),
+        oppure prova l'esempio. Puoi aprire anche un <b>PDF</b> da leggere mentre suoni
+        (<a href="#" class="howto">come convertirlo per usare tutte le funzioni</a>).</p>
+      <div class="welcome-actions">
+        <label class="btn big primary">📂 Apri spartito
+          <input type="file" id="fileInput2" accept=".xml,.musicxml,.mxl,.pdf,application/pdf" hidden>
+        </label>
+        <button class="btn big" id="btnExample2">🎼 Inno alla gioia</button>
+      </div>
+      <ul class="tips">
+        <li>🎧 <b>Ascolto</b>: l'app suona lo spartito nota per nota e mostra tasti e diteggiatura.</li>
+        <li>🎯 <b>Esercizio</b>: suona tu, l'app aspetta la nota giusta e la segna in verde o in rosso.</li>
+        <li>🎹 Collega un pianoforte digitale via USB/MIDI (Chrome/Android/PC) oppure usa il 🎤 microfono o i tasti a schermo.</li>
+      </ul>
+      <p class="hint">Gli spartiti MusicXML si esportano da MuseScore, Finale, Sibelius, Dorico o si scaricano da musescore.com e IMSLP.</p>
+    </section>
+    <div id="scoreWrap" hidden>
+      <div id="score"></div>
+    </div>
+    <div id="pdfBar" hidden>
+      <span>📄 <b>PDF</b>: solo lettura (ascolto, diteggiatura ed esercizio richiedono MusicXML)</span>
+      <button class="btn small" id="btnConvert">❓ Come convertirlo</button>
+      <span class="pdf-nav">
+        <button class="btn small" id="btnPageUp" title="Pagina precedente">▲ Pag.</button>
+        <button class="btn small" id="btnPageDown" title="Pagina successiva">▼ Pag.</button>
+      </span>
+    </div>
+    <div id="pdfView" hidden></div>
+    <div id="loading" hidden><div class="spinner"></div><span>Caricamento spartito…</span></div>
+  </main>
+
+  <section id="controls" hidden>
+    <div class="transport">
+      <button class="btn icon" id="btnRestart" title="Ricomincia">⏮</button>
+      <button class="btn icon" id="btnPrev" title="Indietro">⏪</button>
+      <button class="btn icon play" id="btnPlay" title="Suona / Pausa">▶</button>
+      <button class="btn icon" id="btnNext" title="Avanti">⏩</button>
+    </div>
+    <label class="speed">
+      <span>Velocità</span>
+      <input type="range" id="speed" min="25" max="200" step="5" value="100">
+      <output id="speedOut">100%</output>
+    </label>
+    <div id="stats" class="stats" hidden>
+      <span class="ok">✔ <b id="statOk">0</b></span>
+      <span class="bad">✘ <b id="statBad">0</b></span>
+      <span>🎯 <b id="statPct">–</b></span>
+    </div>
+    <label class="chk" id="retryWrap" hidden title="Se sbagli, l'app aspetta finché suoni la nota giusta">
+      <input type="checkbox" id="chkRetry"> Ripeti se sbaglio
+    </label>
+    <div class="right">
+      <button class="btn small" id="btnFing" title="Mostra/nascondi diteggiatura">🖐 <span class="t">Dita</span></button>
+      <button class="btn small" id="btnZoomOut" title="Riduci spartito">A−</button>
+      <button class="btn small" id="btnZoomIn" title="Ingrandisci spartito">A+</button>
+      <span class="audio-status" id="audioStatus" title="Suono">🔇</span>
+    </div>
+  </section>
+
+  <section id="fingerPanel" hidden></section>
+  <div id="keyboard" class="keyboard" hidden></div>
+  <div class="legend" id="legend" hidden>
+    <span><i class="sw R"></i>Mano destra</span>
+    <span><i class="sw L"></i>Mano sinistra</span>
+    <span><i class="sw acc"></i>Suonata dall'app</span>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="handDialog">
+    <form method="dialog">
+      <h2>Con quale mano vuoi studiare?</h2>
+      <p class="muted">Lo spartito ha due righe: in alto la <b>mano destra</b>, in basso la <b>sinistra</b>.</p>
+      <div class="choices">
+        <label><input type="radio" name="hands" value="both" checked> 🙌 Entrambe le mani</label>
+        <label><input type="radio" name="hands" value="R"> 👉 Solo mano destra</label>
+        <label><input type="radio" name="hands" value="L"> 👈 Solo mano sinistra</label>
+      </div>
+      <label class="chk accomp"><input type="checkbox" id="chkAccomp" checked disabled>
+        🎵 L'app suona l'altra mano come accompagnamento</label>
+      <menu><button class="btn primary" value="ok">Inizia</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="convertDialog">
+    <form method="dialog">
+      <h2>📄 Da PDF a MusicXML</h2>
+      <p>Un PDF è solo un'<b>immagine</b> dello spartito: l'app può mostrarlo, ma per suonarlo, calcolare la
+        diteggiatura e farti esercitare deve conoscere le note. Serve quindi convertirlo in <b>MusicXML</b> con un
+        programma di riconoscimento musicale (OMR):</p>
+      <ol class="howto-list">
+        <li><b>MuseScore Studio</b> (gratuito, PC/Mac): menu <i>File → Importa PDF</i> (usa il servizio online
+          gratuito di musescore.com, serve un account). Controlla e correggi le note, poi
+          <i>File → Esporta → MusicXML</i>.</li>
+        <li><b>Audiveris</b> (gratuito e open source, PC): apri il PDF, <i>Book → Transcribe book</i>, poi
+          <i>Book → Export book</i> per ottenere il file <code>.mxl</code>.</li>
+        <li><b>Su tablet/telefono</b>: app come <i>PlayScore 2</i> o <i>Newzik</i> leggono PDF e foto ed esportano
+          MusicXML (l'esportazione è spesso a pagamento).</li>
+      </ol>
+      <p class="muted">Il riconoscimento automatico non è mai perfetto: controlla le note prima di studiare.
+        Poi apri qui il file <code>.mxl</code>/<code>.musicxml</code> con 📂 Apri.</p>
+      <p class="muted">Molti spartiti si trovano già in MusicXML su musescore.com e IMSLP.</p>
+      <menu><button class="btn primary" value="ok">Ho capito</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="doneDialog">
+    <form method="dialog">
+      <h2>🎉 Esercizio completato!</h2>
+      <p id="doneText"></p>
+      <menu>
+        <button class="btn" value="close">Chiudi</button>
+        <button class="btn primary" value="again" id="btnAgain">Ancora</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,2 +1,106 @@
-# piano-spartiti
-piano tools
+# 🎹 Piano Spartiti
+
+Web app installabile (PWA) per studiare il pianoforte partendo da spartiti **MusicXML** (`.musicxml`, `.xml`, `.mxl`)
+o da **PDF** (solo lettura).
+Solo HTML + JavaScript, nessuna compilazione.
+
+## Funzioni
+
+- **Spartito**: caricamento di file MusicXML/.mxl (OpenSheetMusicDisplay) + esempio *Inno alla gioia* a 2 righe.
+- **Scelta delle mani**: entrambe / solo destra / solo sinistra, con opzione “l'app suona l'altra mano”.
+- **Ascolto**: esecuzione nota per nota con cursore, note colorate, pianoforte campionato (Salamander via Tone.js,
+  con sintetizzatore di riserva), velocità 25–200 %, avanti / indietro / ricomincia.
+- **Tastiera** sotto lo spartito: blu = mano destra, arancione = mano sinistra, grigio = suonata dall'app; nomi Do‑Re‑Mi.
+- **Diteggiatura automatica** (dita 1–5) per note e accordi, calcolata con un modello a costi in stile Parncutt
+  (programmazione dinamica sulle distanze tra coppie di dita); mostrata sui tasti e nel pannello “MD / MS”.
+- **Ingressi**: pianoforte digitale via **Web MIDI** (avviso quando lo colleghi), **microfono** (una nota alla volta),
+  **tocco** sui tasti a schermo. Sul PC anche la tastiera del computer: `A W S E D F T G Y H U J K` = Do4…Do5, `Spazio` = play.
+- **Esercizio**: l'app aspetta la nota/accordo giusto, segna verde o rosso e passa alla successiva
+  (opzione “Ripeti se sbaglio”); statistiche di precisione.
+- **PDF**: apertura di spartiti PDF in sola lettura (pagine a schermo, ▲/▼ per girare pagina, zoom A−/A+),
+  con tastiera, pianoforte MIDI e microfono utilizzabili per suonare liberamente. Ascolto, diteggiatura ed esercizio
+  richiedono MusicXML: il pulsante **❓ Come convertirlo** spiega come ottenerlo (vedi sotto).
+- **Offline**: dopo la prima apertura funziona anche senza rete.
+
+## Prova in locale
+
+```powershell
+cd C:\progetti\piano-spartiti
+```
+
+```powershell
+python -m http.server 8080
+```
+
+Apri <http://localhost:8080>. Per provarla dal tablet sulla stessa rete Wi‑Fi usa `http://IP-DEL-PC:8080`
+(l'IP si trova con `ipconfig`): così però microfono, MIDI e installazione **non** funzionano, perché i browser li
+consentono solo su `https://` o `localhost`. Per l'uso vero sul tablet pubblicala come sotto.
+
+## Pubblicazione (HTTPS gratuito)
+
+### Opzione A – Netlify Drop (la più semplice, 2 minuti)
+
+1. Vai su <https://app.netlify.com/drop> e accedi (anche con Google/GitHub).
+2. Trascina **la cartella `piano-spartiti`** nella pagina.
+3. Netlify ti dà un indirizzo tipo `https://nome-casuale.netlify.app` (lo puoi rinominare in *Site settings → Change site name*).
+4. Per aggiornare: *Deploys* → trascina di nuovo la cartella.
+
+### Opzione B – GitHub Pages
+
+1. Crea un repository su GitHub (es. `piano-spartiti`) e carica il contenuto della cartella
+   (dal sito: *Add file → Upload files*, oppure con git:
+   `git init`, `git add .`, `git commit -m "Piano Spartiti"`, `git remote add origin …`, `git push -u origin main`).
+2. Nel repository: *Settings → Pages → Build and deployment → Source: Deploy from a branch*, ramo `main`, cartella `/ (root)`.
+3. Dopo un minuto l'app è su `https://TUO-UTENTE.github.io/piano-spartiti/`.
+
+Tutti i percorsi sono relativi, quindi funziona anche in una sottocartella come quella di GitHub Pages.
+
+## Installazione sul tablet / telefono
+
+- **Android (Chrome)**: apri l'indirizzo → menu ⋮ → **Installa app** (o “Aggiungi a schermata Home”).
+- **iPad / iPhone (Safari)**: apri l'indirizzo → pulsante Condividi → **Aggiungi alla schermata Home**.
+
+La prima volta apri l'app con la connessione attiva e premi play una volta: librerie e suoni del pianoforte vengono
+salvati e poi funziona anche offline.
+
+## Da PDF a MusicXML
+
+Un PDF è solo un'immagine: per suonarlo, calcolare la diteggiatura ed esercitarsi l'app deve conoscere le note.
+Il riconoscimento automatico (OMR) dentro il browser non è affidabile, quindi conviene convertire il PDF una volta:
+
+- **MuseScore Studio** (gratuito): *File → Importa PDF* (servizio online di musescore.com, account gratuito),
+  correggi eventuali errori, poi *File → Esporta → MusicXML*.
+- **Audiveris** (gratuito, open source): apri il PDF → *Book → Transcribe book* → *Book → Export book* (`.mxl`).
+- **Tablet**: app come PlayScore 2 o Newzik esportano MusicXML da PDF o foto (spesso a pagamento).
+
+Poi apri il file `.mxl`/`.musicxml` con 📂 Apri.
+
+## Collegare il pianoforte
+
+- **Android / PC / Mac con Chrome o Edge**: collega il pianoforte digitale con cavo USB (su tablet serve un adattatore
+  USB‑OTG/USB‑C). Compare l'avviso “Pianoforte collegato”. Il browser può chiedere il permesso per i dispositivi MIDI.
+- **iPad / iPhone**: Safari non supporta Web MIDI → usa il 🎤 **microfono** (meglio con le cuffie, così l'app non
+  sente il proprio accompagnamento) o i tasti a schermo.
+- Il microfono riconosce **una nota alla volta**: negli accordi basta una nota giusta, e una nota in un'ottava diversa
+  viene accettata.
+
+## Struttura
+
+```
+index.html              interfaccia
+css/style.css           stile (telefono e tablet)
+js/app.js               logica: caricamento, ascolto, esercizio, controlli
+js/score.js             estrazione delle note dallo spartito (cursore OSMD)
+js/fingering.js         diteggiatura automatica (modello Parncutt + Viterbi)
+js/keyboard.js          tastiera disegnata
+js/audio.js             suono (Tone.js + Salamander, sintetizzatore di riserva)
+js/input.js             Web MIDI e riconoscimento dal microfono
+js/pdf.js               visualizzazione PDF (pdf.js)
+manifest.webmanifest    dati della PWA
+sw.js                   service worker (cache offline)
+icons/                  icone
+esempi/                 spartito di esempio
+```
+
+Spartiti MusicXML: esportali da MuseScore (*File → Esporta → MusicXML*), Finale, Sibelius, Dorico, o scaricali
+da musescore.com / IMSLP.

@@ -1,0 +1,27 @@
+{
+  "name": "Piano Spartiti",
+  "short_name": "Piano",
+  "description": "Studia il pianoforte con i tuoi spartiti MusicXML: ascolto, diteggiatura ed esercizio.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f1ea",
+  "theme_color": "#1b2a4a",
+  "categories": ["education", "music"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": {
+        "application/vnd.recordare.musicxml+xml": [".musicxml", ".xml"],
+        "application/vnd.recordare.musicxml": [".mxl"]
+      }
+    }
+  ]
+}

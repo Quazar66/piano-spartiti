@@ -1,0 +1,646 @@
+// Piano Spartiti — logica principale
+import { extractSteps, getBpm, colorGNote } from './score.js';
+import { initAudio, playNotes, onAudioStatus, recentlyPlayed, stopAll } from './audio.js';
+import { Keyboard } from './keyboard.js';
+import { MidiInput, MicInput } from './input.js';
+import { PdfView } from './pdf.js';
+
+const $ = (s) => document.querySelector(s);
+const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626' };
+
+const S = {
+  osmd: null,
+  steps: [],
+  idx: 0,
+  cursorIdx: 0,
+  mode: 'listen', // 'listen' | 'practice'
+  hands: 'both', // 'both' | 'R' | 'L'
+  accomp: true,
+  playing: false,
+  timer: null,
+  speed: 1,
+  bpm: 100,
+  staffCount: 0,
+  zoom: window.innerWidth < 600 ? 0.6 : window.innerWidth < 1000 ? 0.8 : 1,
+  results: new Map(),
+  stats: { ok: 0, bad: 0 },
+  waiting: null,
+  retry: false,
+  showFing: true,
+  loaded: false,
+  current: [], // note grafiche evidenziate ora
+  lastWidth: window.innerWidth,
+  inputLabel: '👆 Tocco',
+  pdf: false, // true quando è aperto un PDF (sola lettura)
+};
+const pdfView = new PdfView($('#pdfView'));
+
+// ---------- utilità ----------
+let toastTimer;
+function toast(msg, ms = 3000) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+const practiced = (hand) => S.hands === 'both' || S.hands === hand;
+// nota suonata/mostrata dall'app come accompagnamento
+const isAccomp = (n) => !n.hand || !practiced(n.hand);
+const visible = (n) => !isAccomp(n) || S.accomp;
+const wholeSec = () => 240 / S.bpm / S.speed; // durata di una semibreve in secondi
+
+// ---------- tastiera ----------
+const kb = new Keyboard($('#keyboard'), (m) => onNoteOn(m, 'touch'), (m) => onNoteOff(m, 'touch'));
+
+// ---------- audio ----------
+onAudioStatus((s) => {
+  $('#audioStatus').textContent = s === 'piano' ? '🎹 Pianoforte' : '🔈 Sintetizzatore';
+  if (s === 'piano') toast('Suono di pianoforte pronto');
+});
+const unlockAudio = () => initAudio();
+document.addEventListener('pointerdown', unlockAudio, { once: true });
+document.addEventListener('keydown', unlockAudio, { once: true });
+
+function playGroup(notes) {
+  // raggruppa per durata per suonare insieme le note dell'accordo
+  const byDur = new Map();
+  notes.forEach((n) => {
+    const d = Math.min(4, n.dur * wholeSec());
+    const k = d.toFixed(3);
+    if (!byDur.has(k)) byDur.set(k, []);
+    byDur.get(k).push(n.midi);
+  });
+  byDur.forEach((midis, d) => playNotes(midis, parseFloat(d)));
+}
+
+// ---------- caricamento ----------
+function ensureOsmd() {
+  if (S.osmd) return S.osmd;
+  if (!window.opensheetmusicdisplay) throw new Error('Libreria spartiti non caricata (serve la connessione la prima volta).');
+  S.osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay($('#score'), {
+    autoResize: false,
+    backend: 'svg',
+    drawTitle: true,
+    drawComposer: true,
+    drawPartNames: false,
+    drawingParameters: 'default',
+    followCursor: false,
+    cursorsOptions: [{ type: 0, color: '#1d6fe0', alpha: 0.3, follow: false }],
+  });
+  return S.osmd;
+}
+
+async function loadScore(content, label) {
+  stopPlay();
+  $('#loading').hidden = false;
+  try {
+    const osmd = ensureOsmd();
+    exitPdf();
+    $('#welcome').hidden = true;
+    $('#scoreWrap').hidden = false;
+    await osmd.load(content);
+    osmd.zoom = S.zoom;
+    osmd.render();
+    osmd.cursor.show();
+    S.results.clear();
+    S.stats = { ok: 0, bad: 0 };
+    S.idx = 0;
+    rebuild();
+    S.bpm = getBpm(osmd);
+    const title = osmd.Sheet?.TitleString || label || 'Spartito';
+    $('#pieceTitle').textContent = title;
+    document.title = `${title} · Piano Spartiti`;
+    S.loaded = true;
+    ['#controls', '#keyboard', '#legend'].forEach((s) => ($(s).hidden = false));
+    $('#btnHands').disabled = S.staffCount < 2;
+    kb.layout();
+    if (!S.steps.length) throw new Error('Nessuna nota trovata nello spartito.');
+    if (S.staffCount >= 2) {
+      openHandDialog();
+    } else {
+      S.hands = 'both';
+      afterHandsChosen();
+    }
+  } catch (e) {
+    console.error(e);
+    toast('⚠️ Impossibile aprire lo spartito: ' + (e.message || e), 5000);
+    if (!S.loaded) { $('#welcome').hidden = false; $('#scoreWrap').hidden = true; }
+  } finally {
+    $('#loading').hidden = true;
+  }
+}
+
+/** Ricava gli step dallo spartito renderizzato (anche dopo un nuovo render). */
+function rebuild() {
+  const { steps, staffCount } = extractSteps(S.osmd);
+  S.steps = steps;
+  S.staffCount = staffCount;
+  S.cursorIdx = 0;
+  S.current = [];
+  const all = steps.flatMap((s) => s.notes.map((n) => n.midi));
+  if (all.length) kb.setRange(Math.min(...all), Math.max(...all));
+  recolorResults();
+}
+
+function readFile(file) {
+  if (!file) return;
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+    file.arrayBuffer().then((buf) => loadPdf(new Uint8Array(buf), file.name.replace(/\.[^.]+$/, '')));
+    return;
+  }
+  const isMxl = /\.mxl$/i.test(file.name);
+  const r = new FileReader();
+  r.onload = () => loadScore(r.result, file.name.replace(/\.[^.]+$/, ''));
+  r.onerror = () => toast('⚠️ Errore nella lettura del file');
+  if (isMxl) r.readAsBinaryString(file); else r.readAsText(file);
+}
+['#fileInput', '#fileInput2'].forEach((sel) => $(sel).addEventListener('change', (e) => {
+  readFile(e.target.files[0]);
+  e.target.value = '';
+}));
+
+// ---------- PDF (sola lettura) ----------
+async function loadPdf(data, label) {
+  stopPlay();
+  clearTimeout(S.timer);
+  S.waiting = null;
+  $('#loading').hidden = false;
+  try {
+    $('#welcome').hidden = true;
+    $('#scoreWrap').hidden = true;
+    $('#pdfView').hidden = false;
+    $('#pdfBar').hidden = false;
+    document.body.classList.add('pdf-mode');
+    const pages = await pdfView.load(data);
+    S.pdf = true;
+    S.loaded = false;
+    S.steps = [];
+    $('#pieceTitle').textContent = label;
+    document.title = `${label} · Piano Spartiti`;
+    ['#controls', '#keyboard'].forEach((s) => ($(s).hidden = false));
+    kb.setRange(48, 83);
+    kb.clear();
+    $('#fingerPanel').hidden = true;
+    toast(`📄 PDF aperto (${pages} ${pages === 1 ? 'pagina' : 'pagine'}): solo lettura`, 3500);
+  } catch (e) {
+    console.error(e);
+    exitPdf();
+    if (!S.loaded) { $('#welcome').hidden = false; }
+    toast('⚠️ Impossibile aprire il PDF: ' + (e.message || e), 5000);
+  } finally {
+    $('#loading').hidden = true;
+  }
+}
+function exitPdf() {
+  if (!S.pdf && $('#pdfView').hidden) return;
+  pdfView.close();
+  S.pdf = false;
+  document.body.classList.remove('pdf-mode');
+  $('#pdfView').hidden = true;
+  $('#pdfBar').hidden = true;
+}
+$('#btnConvert').addEventListener('click', () => $('#convertDialog').showModal());
+document.querySelectorAll('.howto').forEach((a) => a.addEventListener('click', (e) => {
+  e.preventDefault();
+  $('#convertDialog').showModal();
+}));
+$('#btnPageUp').addEventListener('click', () => pdfView.turn(-1));
+$('#btnPageDown').addEventListener('click', () => pdfView.turn(1));
+
+async function loadExample() {
+  try {
+    const res = await fetch('esempi/inno-alla-gioia.musicxml');
+    loadScore(await res.text(), 'Inno alla gioia');
+  } catch (e) { toast('⚠️ Esempio non disponibile'); }
+}
+$('#btnExample').addEventListener('click', loadExample);
+$('#btnExample2').addEventListener('click', loadExample);
+
+// ---------- scelta mani ----------
+function openHandDialog() {
+  const d = $('#handDialog');
+  d.querySelector(`input[value="${S.hands}"]`).checked = true;
+  $('#chkAccomp').checked = S.accomp;
+  syncAccomp();
+  d.showModal();
+}
+function syncAccomp() {
+  const both = $('#handDialog').querySelector('input[name=hands]:checked').value === 'both';
+  $('#chkAccomp').disabled = both;
+}
+$('#handDialog').querySelectorAll('input[name=hands]').forEach((r) => r.addEventListener('change', syncAccomp));
+$('#handDialog').addEventListener('close', () => {
+  S.hands = $('#handDialog').querySelector('input[name=hands]:checked').value;
+  S.accomp = $('#chkAccomp').checked;
+  initAudio();
+  afterHandsChosen();
+});
+$('#btnHands').addEventListener('click', () => { stopPlay(); openHandDialog(); });
+
+function afterHandsChosen() {
+  const lbl = { both: 'Entrambe le mani', R: 'Mano destra', L: 'Mano sinistra' }[S.hands];
+  const acc = S.hands !== 'both' && S.accomp ? ' + accompagnamento' : '';
+  if (S.staffCount >= 2) toast(`✋ ${lbl}${acc}`);
+  if (S.mode === 'practice') startPractice();
+  else showStep(S.idx);
+}
+
+// ---------- cursore e visualizzazione ----------
+function moveCursorTo(i) {
+  const c = S.osmd.cursor;
+  if (i === S.cursorIdx) return;
+  if (i < S.cursorIdx && (typeof c.previous !== 'function' || S.cursorIdx - i > i)) {
+    c.reset();
+    S.cursorIdx = 0;
+  }
+  while (S.cursorIdx > i) { c.previous(); S.cursorIdx--; }
+  while (S.cursorIdx < i) { c.next(); S.cursorIdx++; }
+  scrollToCursor();
+}
+
+function scrollToCursor() {
+  const el = S.osmd.cursor.cursorElement;
+  const wrap = $('#scoreWrap');
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const w = wrap.getBoundingClientRect();
+  if (r.top < w.top + 8 || r.bottom > w.bottom - 8) {
+    wrap.scrollBy({ top: r.top - w.top - 16, behavior: 'smooth' });
+  }
+}
+
+function resultColor(i) {
+  const r = S.results.get(i);
+  return r === 'ok' ? COLORS.ok : r === 'bad' ? COLORS.bad : null;
+}
+
+function colorStep(i, colorFor) {
+  const st = S.steps[i];
+  if (!st) return;
+  st.notes.forEach((n) => { if (n.gnote) colorGNote(n.gnote, colorFor(n)); });
+}
+
+function recolorResults() {
+  S.steps.forEach((st, i) => {
+    const c = resultColor(i);
+    if (c) colorStep(i, (n) => (isAccomp(n) ? null : c));
+  });
+}
+
+function showStep(i) {
+  if (!S.steps.length) return;
+  i = Math.max(0, Math.min(S.steps.length - 1, i));
+  // ripristina i colori dello step precedente
+  if (S.current.length) {
+    const prev = S.idx;
+    colorStep(prev, (n) => (isAccomp(n) ? null : resultColor(prev)));
+  }
+  S.idx = i;
+  moveCursorTo(i);
+  const st = S.steps[i];
+  const rc = resultColor(i);
+  S.current = st.notes.filter((n) => n.gnote);
+  colorStep(i, (n) => {
+    if (!visible(n) || n.tieCont) return null;
+    if (rc && !isAccomp(n)) return rc;
+    return isAccomp(n) ? '#9a8f7c' : COLORS[n.hand] || COLORS.R;
+  });
+  kb.clear();
+  const shown = [];
+  st.notes.forEach((n) => {
+    if (n.tieCont || !visible(n)) return;
+    kb.highlight(n.midi, n.hand || 'R', S.showFing ? n.finger : null, isAccomp(n));
+    shown.push(n.midi);
+  });
+  kb.reveal(shown);
+  renderFingerPanel();
+}
+
+function renderFingerPanel() {
+  const p = $('#fingerPanel');
+  if (!S.showFing || !S.loaded) { p.hidden = true; return; }
+  p.hidden = false;
+  const cols = [];
+  let start = S.idx;
+  // mostra anche un paio di step precedenti con note
+  for (let back = 0; start > 0 && back < 2; start--) {
+    if (S.steps[start - 1].notes.some((n) => !n.tieCont && visible(n))) back++;
+  }
+  for (let j = start; j < S.steps.length && cols.length < 14; j++) {
+    const ns = S.steps[j].notes.filter((n) => !n.tieCont && visible(n) && n.hand);
+    if (!ns.length && j !== S.idx) continue;
+    cols.push({ j, ns });
+  }
+  const fn = (n) => `<span class="fn ${n.hand}${isAccomp(n) ? ' acc' : ''}">${n.name}${n.finger ? `<b>${n.finger}</b>` : ''}</span>`;
+  const row = (ns, hand, label) => {
+    const xs = ns.filter((n) => n.hand === hand).sort((a, b) => b.midi - a.midi);
+    return `<div class="row"><span class="h">${label}</span>${xs.map(fn).join('') || '·'}</div>`;
+  };
+  p.innerHTML = cols.map(({ j, ns }) => {
+    const res = S.results.get(j);
+    const cls = `fcol${j === S.idx ? ' cur' : ''}${res ? ' res-' + res : ''}`;
+    const rows = (S.staffCount >= 2 ? [row(ns, 'R', 'MD'), row(ns, 'L', 'MS')] : [row(ns, 'R', '')]).join('');
+    return `<div class="${cls}" data-step="${j}">${rows}</div>`;
+  }).join('');
+  const cur = p.querySelector('.cur');
+  if (cur) p.scrollLeft = Math.max(0, cur.offsetLeft - p.offsetLeft - 70);
+}
+$('#fingerPanel').addEventListener('click', (e) => {
+  const col = e.target.closest('.fcol');
+  if (!col) return;
+  const j = +col.dataset.step;
+  if (S.mode === 'practice') enterStep(j);
+  else { stopPlay(); showStep(j); soundStep(S.steps[j]); }
+});
+
+// ---------- modalità Ascolto ----------
+function soundStep(st) {
+  if (!st) return;
+  playGroup(st.notes.filter((n) => !n.tieCont && visible(n)));
+}
+
+function play() {
+  if (!S.loaded) return;
+  initAudio();
+  if (S.idx >= S.steps.length - 1) S.idx = 0;
+  S.playing = true;
+  updatePlayBtn();
+  tick(S.idx);
+}
+function tick(i) {
+  if (!S.playing) return;
+  showStep(i);
+  const st = S.steps[i];
+  soundStep(st);
+  S.timer = setTimeout(() => {
+    if (i >= S.steps.length - 1) { stopPlay(); return; }
+    tick(i + 1);
+  }, st.dt * wholeSec() * 1000);
+}
+function stopPlay() {
+  S.playing = false;
+  clearTimeout(S.timer);
+  updatePlayBtn();
+}
+function updatePlayBtn() {
+  const b = $('#btnPlay');
+  b.textContent = S.playing ? '⏸' : '▶';
+  b.title = S.playing ? 'Pausa' : 'Suona';
+}
+
+// ---------- modalità Esercizio ----------
+function startPractice() {
+  stopPlay();
+  clearTimeout(S.timer);
+  S.results.clear();
+  S.stats = { ok: 0, bad: 0 };
+  S.steps.forEach((_, i) => colorStep(i, () => null));
+  S.current = [];
+  updateStats();
+  enterStep(0);
+}
+
+function enterStep(i) {
+  clearTimeout(S.timer);
+  S.waiting = null;
+  if (i >= S.steps.length) { finishPractice(); return; }
+  if (i < 0) i = 0;
+  showStep(i);
+  const st = S.steps[i];
+  const expected = st.notes.filter((n) => !n.tieCont && !n.grace && n.hand && practiced(n.hand));
+  const acc = st.notes.filter((n) => !n.tieCont && isAccomp(n));
+  if (!expected.length) {
+    // nessuna nota da suonare per l'utente: l'app suona l'accompagnamento e prosegue
+    if (S.accomp && acc.length) {
+      playGroup(acc);
+      S.timer = setTimeout(() => enterStep(i + 1), st.dt * wholeSec() * 1000);
+    } else {
+      S.timer = setTimeout(() => enterStep(i + 1), 0);
+    }
+    return;
+  }
+  S.waiting = { i, expected: new Set(expected.map((n) => n.midi)), matched: new Set(), acc, accPlayed: false, wrong: false };
+}
+
+function judge(ok) {
+  const w = S.waiting;
+  if (!w) return;
+  S.waiting = null;
+  S.results.set(w.i, ok ? 'ok' : 'bad');
+  if (ok) S.stats.ok++; else S.stats.bad++;
+  updateStats();
+  showStep(w.i);
+  S.timer = setTimeout(() => enterStep(w.i + 1), ok ? 180 : 650);
+}
+
+function updateStats() {
+  const tot = S.stats.ok + S.stats.bad;
+  $('#statOk').textContent = S.stats.ok;
+  $('#statBad').textContent = S.stats.bad;
+  $('#statPct').textContent = tot ? Math.round((S.stats.ok / tot) * 100) + '%' : '–';
+}
+
+function finishPractice() {
+  S.waiting = null;
+  const tot = S.stats.ok + S.stats.bad;
+  const pct = tot ? Math.round((S.stats.ok / tot) * 100) : 0;
+  const msg = pct >= 95 ? 'Perfetto! 🌟' : pct >= 80 ? 'Molto bene! 👏' : pct >= 60 ? 'Buon lavoro, continua così! 💪' : 'Riprova con calma, magari a velocità ridotta. 🐢';
+  $('#doneText').innerHTML = `Note e accordi giusti: <b>${S.stats.ok}</b> su <b>${tot}</b><br>Precisione: <b>${pct}%</b><br>${msg}`;
+  $('#doneDialog').showModal();
+}
+$('#doneDialog').addEventListener('close', () => {
+  if ($('#doneDialog').returnValue === 'again') startPractice();
+});
+
+// ---------- ingresso note ----------
+const heldMidi = new Set();
+function onNoteOn(midi, src) {
+  if (src === 'mic' && recentlyPlayed(midi)) return; // eco dell'accompagnamento
+  initAudio();
+  if (src === 'touch') playNotes([midi], 0.9);
+  if (src === 'midi') { heldMidi.add(midi); kb.keys.get(midi)?.classList.add('pressed'); }
+  const w = S.waiting;
+  if (S.mode !== 'practice' || !w) { kb.flash(midi, 'hit'); return; }
+
+  let m = midi;
+  let match = w.expected.has(m);
+  if (!match && src === 'mic') {
+    // il microfono confonde spesso l'ottava: accetta la stessa nota in altra ottava
+    const same = [...w.expected].find((e) => e % 12 === m % 12);
+    if (same !== undefined) { m = same; match = true; }
+  }
+  if (match) {
+    w.matched.add(m);
+    kb.flash(midi, 'ok');
+    if (S.accomp && !w.accPlayed && w.acc.length) { w.accPlayed = true; playGroup(w.acc); }
+    // con il microfono si riconosce una nota alla volta: basta una nota dell'accordo
+    const complete = src === 'mic' || [...w.expected].every((e) => w.matched.has(e));
+    if (complete) judge(!w.wrong);
+  } else {
+    if (w.matched.has(m)) return;
+    kb.flash(midi, 'bad');
+    if (S.retry) {
+      if (!w.wrong) { w.wrong = true; toast('✘ Nota sbagliata, riprova', 1200); }
+    } else {
+      w.wrong = true;
+      judge(false);
+    }
+  }
+}
+function onNoteOff(midi, src) {
+  if (src === 'midi') { heldMidi.delete(midi); kb.keys.get(midi)?.classList.remove('pressed'); }
+}
+
+// tastiera del computer (comodo per provare): A W S E D F T G Y H U J K = Do4..Do5
+const PC_KEYS = 'awsedftgyhujk';
+document.addEventListener('keydown', (e) => {
+  if (e.repeat || e.target.closest('input, dialog') || e.ctrlKey || e.metaKey) return;
+  if (S.pdf && (e.key === 'PageDown' || e.key === 'ArrowDown' && e.altKey)) { e.preventDefault(); pdfView.turn(1); return; }
+  if (S.pdf && (e.key === 'PageUp' || e.key === 'ArrowUp' && e.altKey)) { e.preventDefault(); pdfView.turn(-1); return; }
+  if (e.code === 'Space' && S.loaded) { e.preventDefault(); $('#btnPlay').click(); return; }
+  const k = PC_KEYS.indexOf(e.key.toLowerCase());
+  if (k >= 0 && (S.loaded || S.pdf)) onNoteOn(60 + k, 'touch');
+});
+
+// MIDI
+function updateInputStatus() {
+  const pill = $('#inputStatus');
+  pill.classList.remove('midi', 'mic');
+  const devs = midi.connected();
+  if (devs.length) { pill.textContent = '🎹 ' + devs[0]; pill.classList.add('midi'); }
+  else if (mic.active) { pill.textContent = '🎤 Microfono'; pill.classList.add('mic'); }
+  else pill.textContent = '👆 Tocco';
+}
+const midi = new MidiInput({
+  onNoteOn,
+  onNoteOff,
+  onChange: (type, name) => {
+    if (type === 'connected' || type === 'found') toast(`🎹 Pianoforte collegato: ${name}`, 4000);
+    else if (type === 'disconnected') toast(`🔌 Pianoforte scollegato: ${name}`);
+    updateInputStatus();
+  },
+});
+const mic = new MicInput({ onNoteOn, onNoteOff });
+
+$('#btnMic').addEventListener('click', async () => {
+  if (mic.active) {
+    mic.stop();
+    $('#btnMic').classList.remove('on');
+    toast('🎤 Microfono spento');
+  } else {
+    try {
+      await mic.start();
+      $('#btnMic').classList.add('on');
+      toast('🎤 Microfono attivo: suona una nota alla volta (meglio con le cuffie)', 4000);
+    } catch (e) {
+      toast('⚠️ Microfono non disponibile: ' + (e.message || e), 4500);
+    }
+  }
+  updateInputStatus();
+});
+
+// ---------- controlli ----------
+$('.seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mode]');
+  if (!b) return;
+  setMode(b.dataset.mode);
+});
+function setMode(m) {
+  S.mode = m;
+  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+  stopPlay();
+  clearTimeout(S.timer);
+  S.waiting = null;
+  const practice = m === 'practice';
+  $('#btnPlay').hidden = practice;
+  $('#stats').hidden = !practice;
+  $('#retryWrap').hidden = !practice;
+  if (!S.loaded) return;
+  if (practice) {
+    initAudio();
+    startPractice();
+    toast(midi.connected().length ? '🎯 Suona le note evidenziate sul pianoforte' : '🎯 Suona le note evidenziate (pianoforte MIDI, microfono o tasti a schermo)', 3500);
+  } else {
+    S.results.clear();
+    S.steps.forEach((_, i) => colorStep(i, () => null));
+    S.current = [];
+    showStep(S.idx);
+  }
+}
+
+$('#btnPlay').addEventListener('click', () => (S.playing ? stopPlay() : play()));
+$('#btnRestart').addEventListener('click', () => {
+  if (S.mode === 'practice') { startPractice(); return; }
+  const was = S.playing;
+  stopPlay();
+  showStep(0);
+  if (was) play();
+});
+$('#btnPrev').addEventListener('click', () => step(-1));
+$('#btnNext').addEventListener('click', () => step(1));
+
+function nextWithNotes(from, dir) {
+  let j = from + dir;
+  while (j >= 0 && j < S.steps.length && !S.steps[j].notes.some((n) => !n.tieCont && visible(n))) j += dir;
+  return Math.max(0, Math.min(S.steps.length - 1, j));
+}
+function step(dir) {
+  if (!S.loaded) return;
+  if (S.mode === 'practice') { enterStep(nextWithNotes(S.idx, dir)); return; }
+  const was = S.playing;
+  stopPlay();
+  const j = nextWithNotes(S.idx, dir);
+  showStep(j);
+  if (was) play(); else soundStep(S.steps[j]);
+}
+
+$('#speed').addEventListener('input', (e) => {
+  S.speed = e.target.value / 100;
+  $('#speedOut').textContent = e.target.value + '%';
+});
+$('#chkRetry').addEventListener('change', (e) => (S.retry = e.target.checked));
+$('#btnFing').addEventListener('click', () => {
+  S.showFing = !S.showFing;
+  $('#btnFing').classList.toggle('on', S.showFing);
+  if (S.loaded) showStep(S.idx);
+});
+$('#btnFing').classList.toggle('on', S.showFing);
+
+function rerender() {
+  if (S.pdf) { pdfView.render(S.zoom / baseZoom()); return; }
+  if (!S.loaded) return;
+  const keep = S.idx;
+  S.osmd.zoom = S.zoom;
+  S.osmd.render();
+  S.osmd.cursor.show();
+  const waiting = S.waiting;
+  rebuild();
+  S.idx = keep;
+  showStep(keep);
+  S.waiting = waiting;
+}
+function baseZoom() { return window.innerWidth < 600 ? 0.6 : window.innerWidth < 1000 ? 0.8 : 1; }
+$('#btnZoomIn').addEventListener('click', () => { S.zoom = Math.min(1.8, +(S.zoom + 0.1).toFixed(2)); rerender(); });
+$('#btnZoomOut').addEventListener('click', () => { S.zoom = Math.max(0.4, +(S.zoom - 0.1).toFixed(2)); rerender(); });
+
+let resizeT;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => {
+    if (Math.abs(window.innerWidth - S.lastWidth) > 40) { S.lastWidth = window.innerWidth; rerender(); }
+  }, 400);
+});
+
+// ---------- avvio ----------
+midi.init().then((ok) => {
+  if (!ok) console.info('Web MIDI non disponibile in questo browser');
+  updateInputStatus();
+});
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// Supporto test/automazione: espone lo stato
+window.__piano = { S, onNoteOn, loadExample, setMode };
