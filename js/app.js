@@ -5,7 +5,7 @@ import { Keyboard } from './keyboard.js';
 import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
-import { extractChordEvents } from './chords.js';
+import { extractChordEvents, italianName } from './chords.js';
 
 const $ = (s) => document.querySelector(s);
 const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626' };
@@ -208,6 +208,7 @@ function rebuild() {
   S.steps = steps;
   S.staffCount = staffCount;
   syncChords();
+  annotateItalianChords();
   S.cursorIdx = 0;
   S.current = [];
   view.resetHands();
@@ -408,6 +409,7 @@ function showStep(i) {
     // in ascolto i tasti suonati dall'app si abbassano; in esercizio li abbassi tu
     p3d.setPlaying(S.mode === 'listen' ? hn.map((n) => n.midi) : hn.filter((n) => n.accomp).map((n) => n.midi));
   }
+  showChordNow(i);
   renderFingerPanel();
 }
 
@@ -467,7 +469,7 @@ function renderFingerPanel() {
   const row = (ns, hand, label) => {
     const xs = ns.filter((n) => n.hand === hand).sort((a, b) => b.midi - a.midi);
     const ch = hand === 'L' && xs.find((n) => n.chord);
-    const tag = ch ? `<span class="chn">${esc(ch.chord)}</span>` : '';
+    const tag = ch ? `<span class="chn">${chordLabel(ch.chord)}</span>` : '';
     return `<div class="row"><span class="h">${label}</span>${tag}${xs.map(fn).join('') || '·'}</div>`;
   };
   p.innerHTML = cols.map(({ j, ns }) => {
@@ -752,6 +754,81 @@ function chordsActive() {
   if (pref === '0') return false;
   return (S.osmd?.Sheet?.Staves?.length || 1) < 2;
 }
+/** "Am7" -> "Am7 · <i>Lam7</i>" (il nome italiano solo se la sigla è anglosassone) */
+function chordLabel(name) {
+  const it = italianName(name);
+  return esc(name) + (it ? ` <i>${esc(it)}</i>` : '');
+}
+
+/** Accordo in corso (anche se iniziato in uno step precedente), mostrato sopra la tastiera. */
+function currentChord(i) {
+  const st = S.steps[i];
+  if (!st) return null;
+  for (let j = i; j >= 0 && st.ts - S.steps[j].ts < 64; j--) {
+    const sj = S.steps[j];
+    const n = sj.notes.find((x) => x.chord);
+    if (n) return sj.ts + n.dur > st.ts + 1e-6 ? n.chord : null;
+  }
+  return null;
+}
+function showChordNow(i) {
+  const el = $('#chordNow');
+  const c = chordsActive() ? currentChord(i) : null;
+  el.hidden = !c;
+  if (c) el.innerHTML = `<span>🎸 ${chordLabel(c)}</span>`;
+}
+
+/** Nello spartito, sotto/sopra ogni sigla anglosassone scrive il nome italiano. */
+function annotateItalianChords() {
+  const root = $('#score');
+  if (!root || !S.chordEvents || !S.chordEvents.length) return;
+  const lyr = S.chordEvents.lyrics || new Set();
+  const NS = 'http://www.w3.org/2000/svg';
+  // pentagrammi: per capire se la sigla è sopra o sotto il rigo
+  // (centro del rigo ricavato dalle chiavi, una per rigo e per sistema)
+  const clefs = [...root.querySelectorAll('svg .vf-clef')].map((g) => { try { return g.getBBox(); } catch (e) { return null; } }).filter(Boolean);
+  const done = new Set();
+  root.querySelectorAll('svg text').forEach((t) => {
+    if (t.dataset.it || t.classList.contains('it-chord')) return;
+    const s = t.textContent.trim();
+    if (!s || lyr.has(s) || t.closest('.lyrics')) return;
+    const it = italianName(s);
+    if (!it) return;
+    t.dataset.it = '1';
+    const fs = parseFloat(t.getAttribute('font-size')) || 14;
+    const n = document.createElementNS(NS, 'text');
+    n.setAttribute('class', 'it-chord');
+    const x = parseFloat(t.getAttribute('x')), y = parseFloat(t.getAttribute('y'));
+    const key = `${s}|${Math.round(x)}|${Math.round(y)}`;
+    if (done.has(key)) { n.remove?.(); return; }
+    done.add(key);
+    // sotto il rigo: subito sotto il centro di un rigo (entro ~1,5 volte l'altezza della chiave)
+    const below = clefs.some((r) => { const d = y - (r.y + r.height / 2); return d > 0 && d < r.height * 1.5; });
+    if (below) {
+      // sigla sotto il rigo (spazio stretto fra rigo e testo): il nome italiano va accanto
+      let w = 0;
+      try { w = t.getBBox().width; } catch (e) { w = s.length * fs * 0.5; }
+      n.setAttribute('x', String(x + w + fs * 0.35));
+      n.setAttribute('y', String(y));
+    } else {
+      n.setAttribute('x', String(x));
+      n.setAttribute('y', String(y - fs * 1.05));
+    }
+    n.setAttribute('font-size', String(fs * 0.82));
+    n.setAttribute('font-family', t.getAttribute('font-family') || 'serif');
+    n.textContent = it;
+    t.parentNode.insertBefore(n, t.nextSibling);
+    if (below) {
+      // a fine riga non c'è spazio a destra: lo mette a sinistra della sigla
+      try {
+        const nw = n.getBBox().width;
+        const lim = Math.min(root.getBoundingClientRect().right, $('#scoreWrap').getBoundingClientRect().right, document.documentElement.clientWidth);
+        if (n.getBoundingClientRect().right > lim - 14) n.setAttribute('x', String(x - nw - fs * 0.35));
+      } catch (e) { /* ignora */ }
+    }
+  });
+}
+
 function syncChords() {
   const b = $('#btnChords');
   b.hidden = !(S.chordEvents && S.chordEvents.length);

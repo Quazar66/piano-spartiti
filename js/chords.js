@@ -205,6 +205,8 @@ export async function extractChordEvents(content) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) return [];
   const events = [];
+  // testi del canto: servono per non scambiare una sillaba (es. "A") per una sigla
+  events.lyrics = new Set([...doc.querySelectorAll('lyric > text')].map((t) => t.textContent.trim()));
   for (const part of doc.querySelectorAll('part')) {
     let div = 1;
     const measures = [...part.children].filter((e) => e.tagName === 'measure');
@@ -237,7 +239,10 @@ export async function extractChordEvents(content) {
   }
   // stessa posizione: una sola sigla (preferisce <harmony>)
   events.sort((a, b) => a.measure - b.measure || a.offset - b.offset || (a.src === 'harmony' ? -1 : 1));
-  return events.filter((e, i) => i === 0 || e.measure !== events[i - 1].measure || Math.abs(e.offset - events[i - 1].offset) > 1e-6);
+  const lyr = events.lyrics;
+  const out = events.filter((e, i) => i === 0 || e.measure !== events[i - 1].measure || Math.abs(e.offset - events[i - 1].offset) > 1e-6);
+  out.lyrics = lyr;
+  return out;
 }
 
 /** Note dell'accordo per la mano sinistra, in posizione stretta (al massimo 5 note). */
@@ -251,6 +256,27 @@ export function voiceChord(c) {
   pcs = pcs.slice(0, 4);
   const up = pcs.map((p) => bottom + 1 + ((p - bottom - 1) % 12 + 12) % 12);
   return [bottom, ...up].sort((a, b) => a - b);
+}
+
+/**
+ * Nome italiano di una sigla anglosassone: "Am7" -> "Lam7", "E7(#5)" -> "Mi7(♯5)", "G7/B" -> "Sol7/Si".
+ * Restituisce null se la sigla è già in notazione italiana o non è riconosciuta.
+ */
+const IT = { C: 'Do', D: 'Re', E: 'Mi', F: 'Fa', G: 'Sol', A: 'La', B: 'Si' };
+const ACC_IT = { '#': '♯', '♯': '♯', '##': '𝄪', x: '𝄪', b: '♭', '♭': '♭', bb: '𝄫' };
+export function italianName(name) {
+  const t = String(name || '').trim();
+  if (!t || ROOT_SOL.test(t) && parseWith(t, false)) return null; // già italiana
+  if (!parseChordName(t)) return null;
+  const m = t.match(/^([A-G])(##|#|♯|bb|b|♭|x)?(.*)$/);
+  if (!m) return null;
+  let rest = m[3];
+  let bass = '';
+  const sl = rest.match(/\/([A-G])(##|#|♯|bb|b|♭|x)?$/);
+  if (sl) { bass = '/' + IT[sl[1]] + (ACC_IT[sl[2]] || ''); rest = rest.slice(0, sl.index); }
+  rest = rest.replace(/#/g, '♯').replace(/b(?=\d)/g, '♭');
+  if (/^aug/.test(rest)) rest = ' ' + rest;
+  return IT[m[1]] + (ACC_IT[m[2]] || '') + rest + bass;
 }
 
 export const pcName = (pc) => PC_NAMES[((pc % 12) + 12) % 12];
