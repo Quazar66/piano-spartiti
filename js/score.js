@@ -103,8 +103,8 @@ export function extractSteps(osmd, chordEvents = null) {
 }
 
 /**
- * Inserisce le note degli accordi nelle sigle: ogni accordo dura fino alla sigla seguente
- * e viene ripetuto all'inizio di ogni battuta in cui continua.
+ * Inserisce le note degli accordi delle sigle: ogni accordo inizia dove è scritta la sigla
+ * e resta tenuto fino alla sigla seguente (o alla fine del brano), anche attraverso le stanghette.
  */
 function addChords(osmd, steps, events) {
   const ms = osmd.Sheet?.SourceMeasures || [];
@@ -119,15 +119,7 @@ function addChords(osmd, steps, events) {
   const segs = [];
   evs.forEach((e, k) => {
     const until = k + 1 < evs.length ? evs[k + 1].ts : endTs;
-    let t = e.ts;
-    // spezza alle stanghette (l'accordo si ribatte a ogni battuta)
-    for (let mi = e.measure; t < until - 1e-6; mi++) {
-      const mEnd = mi + 1 < ms.length ? mStart(mi + 1) : endTs;
-      const stop = Math.min(until, mEnd ?? until);
-      if (stop - t > 1e-6) segs.push({ ts: t, dur: stop - t, chord: e.chord, first: t === e.ts });
-      t = stop;
-      if (mi > ms.length) break;
-    }
+    if (until - e.ts > 1e-6) segs.push({ ts: e.ts, dur: until - e.ts, chord: e.chord });
   });
   const eq = (a, b) => Math.abs(a - b) < 1e-6;
   for (const g of segs) {
