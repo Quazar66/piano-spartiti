@@ -22,8 +22,8 @@ const FNAME = [null, 'thumb', 'index-finger', 'middle-finger', 'ring-finger', 'p
 
 const COL = {
   white: new THREE.Color('#f3f1ea'), black: new THREE.Color('#141414'),
-  R: { w: new THREE.Color('#9dc2ff'), b: new THREE.Color('#2f74e0') },
-  L: { w: new THREE.Color('#ffc98f'), b: new THREE.Color('#e2780a') },
+  R: { w: new THREE.Color('#6fa8ff'), b: new THREE.Color('#2f74e0') },
+  L: { w: new THREE.Color('#ffb062'), b: new THREE.Color('#e2780a') },
   acc: { w: new THREE.Color('#ddd6c8'), b: new THREE.Color('#6d6558') },
   ok: new THREE.Color('#18a34a'), bad: new THREE.Color('#dc2626'),
 };
@@ -70,7 +70,7 @@ export class Piano3D {
     const sc = new THREE.Scene();
     sc.background = new THREE.Color('#0c0d10');
     this.scene = sc;
-    this.camera = new THREE.PerspectiveCamera(32, 2, 0.02, 10);
+    this.camera = new THREE.PerspectiveCamera(24, 2, 0.02, 10);
 
     sc.add(new THREE.HemisphereLight(0xfff4ea, 0x202028, 1.1));
     const key = new THREE.DirectionalLight(0xfff1e0, 2.4);
@@ -453,7 +453,9 @@ export class Piano3D {
         moving = true;
       } else {
         if (pu) this.pulses.delete(m);
-        k.mat.emissive.setRGB(0, 0, 0);
+        // il tasto suonato "si accende" un po' per distinguersi da quelli solo tenuti
+        if (pressed && hl && !hl.acc) k.mat.emissive.copy(col).multiplyScalar(k.black ? 0.35 : 0.22);
+        else k.mat.emissive.setRGB(0, 0, 0);
       }
     }
     if (!this.hands) return moving;
@@ -578,15 +580,21 @@ export class Piano3D {
     const w = this.el.clientWidth || 800, h = this.el.clientHeight || 300;
     const a = w / h;
     const t = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    // vista dall'alto (quasi a piombo): i tasti premuti restano visibili oltre le punte delle dita
+    const elev = THREE.MathUtils.degToRad(74);
     const lo = this.keyX(clamp(this.view.lo, LO, HI)) ?? -0.3, hi = this.keyX(clamp(this.view.hi, LO, HI)) ?? 0.3;
-    const want = Math.abs(hi - lo) * 1.12 + WW * 2;
-    const maxW = Math.min(1.3, (w / 17) * WW); // tasti bianchi di almeno ~17 px
+    // larghezza: l'estensione del brano (almeno 2 ottave e mezzo) riempie lo schermo
+    const want = Math.max(Math.abs(hi - lo) + WW * 3, WW * 18);
+    const maxW = Math.min(this.totalW + 0.02, (w / 15) * WW); // tasti bianchi di almeno ~15 px
     const viewW = clamp(want, 0.3, maxW);
     let D = viewW / (2 * t * a);
-    D = Math.max(D, 0.5);
+    // profondità inquadrata: tastiera + dita/dorso della mano, non di più
+    const dOf = (d) => d * Math.sin(elev) / (2 * t);
+    D = clamp(D, dOf(0.23), dOf(0.33));
     this.viewW = 2 * D * t * a;
-    const elev = THREE.MathUtils.degToRad(60);
-    const look = new THREE.Vector3(this.cx, 0.0, -0.01);
+    const vis = 2 * D * t / Math.sin(elev);           // profondità visibile sul piano dei tasti
+    const top = -WL - 0.018;                           // bordo superiore: subito dietro i tasti
+    const look = new THREE.Vector3(this.cx, 0.0, top + vis / 2);
     this.camera.position.set(look.x, look.y + D * Math.sin(elev), look.z + D * Math.cos(elev));
     this.camera.lookAt(look);
     this.keyLight.position.set(this.cx - 0.25, 0.8, 0.35);
