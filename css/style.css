@@ -13,10 +13,7 @@
   --ok: #18a34a;
   --bad: #dc2626;
   --kb-h: clamp(96px, 22vh, 190px);
-  --hand-zone: clamp(34px, 7vh, 64px);
-  --skin: #f1c6a0;
-  --skin-down: #f7d6b6;
-  --skin-edge: #b98560;
+  --hand-zone: clamp(50px, 10vh, 96px);
   --radius: 10px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -170,44 +167,75 @@ main { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-di
 .key.pulse { animation: keyPulse .42s ease-in-out 3; }
 @keyframes keyPulse { 50% { box-shadow: inset 0 0 0 4px #facc15, 0 0 12px #facc15; } }
 
-/* Mani del pianista */
+/* Mani del pianista (viste dall'alto) */
 .hand-layer {
   position: absolute; left: 0; top: 0; width: 100%; height: calc(100% + var(--hand-zone));
-  pointer-events: none; z-index: 4; overflow: hidden; --ht: 120ms;
+  pointer-events: none; z-index: 4; overflow: hidden; --ht: 130ms;
 }
 .keyboard:not(.with-hands) .hand-layer { display: none; }
 .keyboard.with-hands .key .finger { display: none; }
-.hand { position: absolute; inset: 0; opacity: .93; transition: opacity .2s; }
-.hand-R { --hc: var(--R); }
-.hand-L { --hc: var(--L); }
-.hand.idle { opacity: .7; }
-.hand.acc { opacity: .55; filter: grayscale(.6); }
-.hand .palm, .hand .fing {
-  position: absolute; background: var(--skin); border: 1.5px solid var(--skin-edge);
-  transition: left var(--ht) ease-out, top var(--ht) ease-out, height var(--ht) ease-out, width var(--ht) ease-out;
+.hand {
+  position: absolute; inset: 0; transition: opacity .2s;
+  filter: drop-shadow(0 4px 4px rgba(0,0,0,.28));
 }
-.hand .palm { border-radius: 46% 46% 16px 16px / 34% 34% 16px 16px; box-shadow: 0 -2px 6px rgba(0,0,0,.25); }
-.hand .fing {
-  border-radius: 999px 999px 45% 45% / 999px 999px 30% 30%;
-  box-shadow: 0 2px 4px rgba(0,0,0,.3);
+.hand.idle { opacity: .82; }
+.hand.acc { opacity: .55; filter: grayscale(.75) drop-shadow(0 4px 4px rgba(0,0,0,.22)); }
+.hand .palm, .hand .fing, .hand .thenar {
+  position: absolute;
+  transition: left var(--ht) ease-out, top var(--ht) ease-out, height var(--ht) ease-out,
+    width var(--ht) ease-out, transform var(--ht) ease-out;
 }
-.hand .fing.down {
-  background: var(--skin-down); border-color: var(--hc);
-  box-shadow: 0 0 0 2px var(--hc), 0 4px 8px rgba(0,0,0,.4);
+/* dita: ruotano attorno al polpastrello */
+.hand .fing { transform-origin: 50% calc(var(--w) / 2); }
+.hand .fbody {
+  position: absolute; inset: 0;
+  border: 1.5px solid #e19c84; border-bottom: 0;
+  border-radius: calc(var(--w) * .5) calc(var(--w) * .5) 0 0 / calc(var(--w) * .58) calc(var(--w) * .58) 0 0;
+  background:
+    radial-gradient(calc(var(--w) * 0.16) 1px at calc(50% + var(--w) * -0.04) calc(var(--w) * 1.22), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.2) 1px at calc(50% + var(--w) * 0.02) calc(var(--w) * 1.31), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.14) 1px at calc(50% + var(--w) * -0.02) calc(var(--w) * 1.4), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.15) 1px at calc(50% + var(--w) * 0.03) calc(var(--w) * 2.25), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.19) 1px at calc(50% + var(--w) * -0.02) calc(var(--w) * 2.34), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.13) 1px at calc(50% + var(--w) * 0.04) calc(var(--w) * 2.43), rgba(206, 128, 104, .75), transparent),
+    linear-gradient(90deg, #f6c6b0 0%, #fad3c1 25%, #fbd7c6 60%, #f3bea7 100%);
 }
-.hand .fing.tap { animation: fingerTap .16s ease-out; }
-@keyframes fingerTap { from { transform: translateY(12px) scaleX(.92); } to { transform: none; } }
-.hand .nail {
-  position: absolute; top: 3px; left: 50%; transform: translateX(-50%);
-  width: clamp(14px, 70%, 21px); aspect-ratio: 1; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 11px; font-weight: 700; color: var(--hc); background: rgba(255,255,255,.6);
+.hand .fbody::before { /* unghia */
+  content: ""; position: absolute; left: 50%; top: calc(var(--w) * .09); transform: translateX(-50%);
+  width: 58%; height: calc(var(--w) * .78);
+  border-radius: 48% 48% 34% 34% / 50% 50% 34% 34%;
+  background: linear-gradient(#fff4ef 0 14%, #fde4da 24%, #fbdccf 100%);
+  border: 1.2px solid #e8a891;
 }
-.hand .fing.down .nail { background: var(--hc); color: #fff; font-size: 12px; }
-.hand-layer.nonum .nail { display: none; }
+.hand .f1 .fbody::before { width: 62%; height: calc(var(--w) * .82); }
+.hand .fing.down .fbody { background-color: #f8c9b4; border-color: #d98c72; }
+.hand .fing.tap .fbody { animation: fingerTap .16s ease-out; }
+@keyframes fingerTap { from { transform: translateY(8px) scale(.95); } to { transform: none; } }
+/* dorso */
+.hand .palm {
+  border: 1.5px solid #e19c84; border-top-color: transparent;
+  border-radius: calc(var(--kn) * 1.15) calc(var(--kn) * 1.15) 30% 30% / calc(var(--kn) * .9) calc(var(--kn) * .9) 8% 8%;
+  background: linear-gradient(90deg, #f3bea7 0%, #f9cfbc 18%, #fbd7c6 55%, #f6c6b0 100%);
+}
+.hand .kn { display: none; }
+.hand .thenar { border-radius: 50% 50% 45% 45% / 42% 42% 58% 58%; transform-origin: 50% 20%; }
+.hand-R .thenar { background: linear-gradient(90deg, #f3bea7, #f9cfbc 45%, #fad3c1); border-left: 1.5px solid #e19c84; }
+.hand-L .thenar { background: linear-gradient(270deg, #f3bea7, #f9cfbc 45%, #fad3c1); border-right: 1.5px solid #e19c84; }
+/* numero del dito sul tasto */
+.hand-layer .num {
+  position: absolute; z-index: 6; transform: translate(-50%, -100%) scale(.6); opacity: 0;
+  width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 12px; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.45);
+  transition: left var(--ht) ease-out, top var(--ht) ease-out, opacity .12s, transform .12s;
+}
+.hand-layer .num[data-hand="R"] { background: var(--R); }
+.hand-layer .num[data-hand="L"] { background: var(--L); }
+.hand-layer .num.on { opacity: 1; transform: translate(-50%, -100%); }
+.hand-layer .num.on.acc { opacity: .6; }
+.hand-layer.nonum .num { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .hand .palm, .hand .fing { transition: none; }
-  .hand .fing.tap, .key.pulse { animation: none; }
+  .hand .palm, .hand .fing, .hand .thenar, .hand-layer .num { transition: none; }
+  .hand .fing.tap .fbody, .key.pulse { animation: none; }
 }
 
 .legend { flex: 0 0 auto; display: flex; gap: 14px; justify-content: center; font-size: 12px; padding: 3px; background: #222; color: #ddd; }
