@@ -113,6 +113,7 @@ main { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-di
 .fcol .row { display: flex; gap: 3px; align-items: center; min-height: 20px; white-space: nowrap; }
 .fcol .row .h { font-size: 10px; font-weight: 700; color: var(--muted); width: 18px; }
 .fn { display: inline-flex; align-items: center; gap: 2px; }
+.chn { font-weight: 700; color: var(--L); margin-right: 5px; padding: 0 4px; border: 1px solid currentColor; border-radius: 6px; font-size: .85em; white-space: nowrap; }
 .fn b {
   display: inline-flex; width: 17px; height: 17px; border-radius: 50%; align-items: center; justify-content: center;
   color: #fff; font-size: 11px;
