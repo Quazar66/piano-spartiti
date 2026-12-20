@@ -245,14 +245,14 @@ export class Piano3D {
     gscene.add(arm);
     const root = new THREE.Group();
     root.quaternion.setFromRotationMatrix(Rm);
-    const s = 1.02;
+    const s = 1.1;
     root.scale.setScalar(s);
     root.add(gscene);
     this.scene.add(root);
     // il dorso: c per la destra, -c per la sinistra (mano specchiata)
     const dorsalLocal = (h === 'R' ? c.clone() : c.clone().negate());
 
-    const H = { h, root, bones, skin, dorsalLocal, knuckleLocal, s, fingers: [], targets: [], goals: [], pos: v3(), goalPos: v3(), visible: false, acc: false };
+    const H = { h, root, bones, skin, dorsalLocal, knuckleLocal, s, fingers: [], targets: [], goals: [], pos: v3(), goalPos: v3(), adj: v3(), visible: false, acc: false };
     root.visible = false;
     // dati di riposo per ogni dito
     for (let f = 1; f <= 5; f++) {
@@ -345,7 +345,24 @@ export class Piano3D {
   // ---------------- pianificazione della posa ----------------
   planHand(h, fresh) {
     const H = this.hands[h];
-    const now = this.cur.filter((n) => n.hand === h && n.finger >= 1 && n.finger <= 5);
+    const dir = h === 'R' ? 1 : -1;
+    // le note tenute restano sotto le dita solo se compatibili con quelle nuove
+    // (ordine delle dita e apertura della mano): altrimenti il pianista le ha già lasciate
+    const now = [];
+    const cand = this.cur.filter((n) => n.hand === h && n.finger >= 1 && n.finger <= 5 && this.keyX(n.midi) != null);
+    const ordered = [...cand.filter((n) => !n.held), ...cand.filter((n) => n.held)];
+    for (const n of ordered) {
+      const x = this.keyX(n.midi);
+      const ok = now.every((o) => {
+        if (o.finger === n.finger) return false;
+        const dx = (x - this.keyX(o.midi)) * dir, df = n.finger - o.finger;
+        if (!n.held) return true;
+        if (dx * df <= 0) return false;
+        const thumb = n.finger === 1 || o.finger === 1;
+        return Math.abs(dx) <= WW * (1.6 * Math.abs(df) + (thumb ? 2.6 : 0.7));
+      });
+      if (ok) now.push(n);
+    }
     if (!this.show[h]) { H.visible = false; return; }
     if (now.length) {
       this.handsData[h] = now.map((n) => ({ midi: n.midi, finger: n.finger, held: n.held }));
@@ -356,7 +373,6 @@ export class Piano3D {
     const known = new Map();
     ref.forEach((n) => { const x = this.keyX(n.midi); if (x != null && !known.has(n.finger)) known.set(n.finger, { x, midi: n.midi }); });
     if (!known.size) { H.visible = false; return; }
-    const dir = h === 'R' ? 1 : -1;
     const xs = [];
     for (let f = 1; f <= 5; f++) {
       if (known.has(f)) { xs[f] = known.get(f).x; continue; }
@@ -372,15 +388,23 @@ export class Piano3D {
     const down = new Map();
     if (now.length) now.forEach((n) => { if (!down.has(n.finger)) down.set(n.finger, n); });
     // posizione della mano: media degli scarti rispetto alla posizione naturale
-    let sx = 0, cnt = 0, anyBlack = false;
+    // (in profondità: la mano avanza verso il leggio quando le dita vanno sui tasti neri)
+    let sx = 0, cnt = 0, sz = 0, cz = 0, anyBlack = false;
     for (let f = 1; f <= 5; f++) {
-      const w = down.has(f) ? 3 : 1;
+      const dn = down.get(f);
+      const w = dn ? 4 : 1;
       sx += (xs[f] - H.restX[f]) * w;
       cnt += w;
-      if (down.has(f) && isBlack(down.get(f).midi)) anyBlack = true;
+      if (dn) {
+        const black = isBlack(dn.midi);
+        if (black) anyBlack = true;
+        sz += this.tipZ(f, black) - (TIPZ[f] - 0.016);
+        cz++;
+      }
     }
     const kx = sx / cnt;
-    H.goalPos.set(kx, 0.054, anyBlack ? 0.0 : 0.016);
+    const kz = cz ? clamp(sz / cz, -0.04, 0.018) : 0.016;
+    H.goalPos.set(kx, anyBlack ? 0.06 : 0.054, kz);
     if (!H.visible) {
       H.visible = true;
       H.pos.copy(H.goalPos);
@@ -393,17 +417,23 @@ export class Piano3D {
       if (n) {
         const black = isBlack(n.midi);
         const top = black ? BH : 0;
-        g.set(xs[f], top + 0.0055, black ? -WL + BL - 0.016 : TIPZ[f]);
+        g.set(xs[f], top + 0.0055, this.tipZ(f, black));
         // nuovo attacco: il dito parte un po' più in alto e scende sul tasto
         const t = H.targets[f];
         if (fresh && !n.held && t) t.y = Math.max(t.y, top + 0.02);
       } else {
-        g.set(xs[f], 0.024, TIPZ[f] - 0.002);
+        g.set(xs[f], 0.019 + (H.goalPos.y - 0.054), TIPZ[f] - 0.004 + (H.goalPos.z - 0.016));
       }
       H.fingers[f].down = !!n;
       H.fingers[f].midi = n ? n.midi : null;
       if (!H.targets[f]) H.targets[f] = g.clone();
     }
+  }
+
+  /** profondità del polpastrello sul tasto: sui neri verso la punta del tasto nero */
+  tipZ(f, black) {
+    if (!black) return TIPZ[f];
+    return -WL + BL - (f === 1 ? 0.008 : 0.014);
   }
 
   // ---------------- animazione ----------------
@@ -468,6 +498,7 @@ export class Piano3D {
       if (!H.visible) continue;
       const kH = 1 - Math.exp(-dt / tauHand);
       const before = H.pos.clone();
+      const settled = H.pos.distanceTo(H.goalPos) < 0.003;
       H.pos.lerp(H.goalPos, H.placed ? kH : 1);
       H.placed = true;
       if (before.distanceToSquared(H.pos) > 1e-10) moving = true;
@@ -477,11 +508,13 @@ export class Piano3D {
       H.root.position.set(0, 0, 0);
       H.root.updateMatrixWorld(true);
       const kW = H.knuckleLocal.clone().applyMatrix4(H.root.matrixWorld);
-      H.root.position.copy(H.pos).sub(kW);
+      H.root.position.copy(H.pos).add(H.adj).sub(kW);
       H.root.updateMatrixWorld(true);
       const kF = 1 - Math.exp(-dt / tauF);
       for (let f = 1; f <= 5; f++) {
-        const T = H.targets[f], G = H.goals[f];
+        const T = H.targets[f];
+        // le dita libere seguono la mano (compreso lo spostamento di compensazione)
+        const G = H.fingers[f].down ? H.goals[f] : H.goals[f].clone().add(H.adj);
         // traiettoria ad arco quando il dito cambia tasto
         const lift = Math.min(0.02, Math.abs(T.x - G.x) * 0.7);
         const gy = G.y + lift;
@@ -492,6 +525,26 @@ export class Piano3D {
         if (Math.abs(T.x - ox) + Math.abs(T.y - oy) + Math.abs(T.z - oz) > 1e-6) moving = true;
         this.solveFinger(H, f, T);
       }
+      // se un dito che deve suonare non arriva al tasto, la mano si sposta verso di lui
+      // (come fa il pianista che apre la mano o avanza il polso)
+      const err = v3(), tp = v3();
+      let nd = 0, still = true;
+      for (let f = 1; f <= 5; f++) {
+        const F = H.fingers[f];
+        if (!F.down) continue;
+        if (H.targets[f].distanceTo(H.goals[f]) > 0.002) still = false;
+        F.tip.getWorldPosition(tp);
+        err.add(H.targets[f].clone().sub(tp));
+        nd++;
+      }
+      if (nd && settled && still) {
+        err.divideScalar(nd);
+        if (err.length() > 0.0008) {
+          H.adj.addScaledVector(err, 1 - Math.exp(-dt / 0.06));
+          H.adj.set(clamp(H.adj.x, -0.05, 0.05), clamp(H.adj.y, -0.022, 0.006), clamp(H.adj.z, -0.035, 0.02));
+          moving = true;
+        }
+      } else if (!nd) H.adj.multiplyScalar(Math.exp(-dt / 0.4));
     }
     // telecamera: segue le mani
     const hs = ['R', 'L'].map((h) => this.hands[h]).filter((H) => H.visible);
@@ -510,59 +563,69 @@ export class Piano3D {
     return moving;
   }
 
-  /** CCD con articolazioni a cerniera (flessione) + abduzione alla base. */
+  /**
+   * Posa di un dito senza memoria (niente accumulo di errori fra un fotogramma e l'altro):
+   * 1) abduzione alla base, quanto basta per allineare il dito al bersaglio;
+   * 2) flessione nel piano del dito, con la falangetta che segue la falangina
+   *    (accoppiamento naturale), risolta in forma chiusa / bisezione.
+   */
   solveFinger(H, f, target) {
     const F = H.fingers[f];
+    const thumb = f === 1;
+    const L = thumb
+      ? { abd: 0.75, f1: [-0.7, 0.85], f2: [-0.4, 0.95], c: 0.6 }
+      : { abd: f === 5 ? 0.55 : f === 2 ? 0.36 : 0.26, f1: [-0.3, 1.35], f2: [0.05, 1.6], c: 0.66 };
+    F.joints.forEach((j, i) => j.quaternion.copy(F.rest[i]));
+    F.joints[0].updateMatrixWorld(true);
     const wq = new THREE.Quaternion();
     H.root.getWorldQuaternion(wq);
-    const dorsal = H.dorsalLocal.clone().applyQuaternion(wq).normalize();
-    const fdir = F.dirLocal.clone().applyQuaternion(wq).normalize();
-    const flexAxis = v3().crossVectors(dorsal, fdir).normalize();
-    const thumb = f === 1;
-    const LIM = thumb
-      ? [{ flex: [-0.8, 0.9], abd: [-0.9, 0.7] }, { flex: [-0.3, 1.0], abd: [-0.3, 0.3] }, { flex: [-0.3, 1.2], abd: [0, 0] }]
-      : [{ flex: [-0.25, 1.45], abd: [-0.32, 0.32] }, { flex: [0, 1.75], abd: [0, 0] }, { flex: [0, 1.25], abd: [0, 0] }];
-    const tipP = v3(), jP = v3(), v1 = v3(), v2 = v3(), tmp = v3();
-    const rotate = (j, axis, delta) => {
-      const qW = new THREE.Quaternion().setFromAxisAngle(axis, delta);
+    const D = H.dorsalLocal.clone().applyQuaternion(wq).normalize();
+    const P = (o) => { const p = v3(); o.getWorldPosition(p); return p; };
+    const rotate = (j, axis, ang) => {
+      if (Math.abs(ang) < 1e-7) return;
+      const qW = new THREE.Quaternion().setFromAxisAngle(axis, ang);
       const cur = new THREE.Quaternion(); j.getWorldQuaternion(cur);
       const par = new THREE.Quaternion(); j.parent.getWorldQuaternion(par);
       j.quaternion.copy(par.invert().multiply(qW.multiply(cur)));
       j.updateMatrixWorld(true);
     };
-    const hinge = (ji, axis, kind) => {
-      const j = F.joints[ji];
-      const lim = LIM[ji][kind];
-      if (lim[0] === lim[1]) return;
-      F.tip.getWorldPosition(tipP);
-      j.getWorldPosition(jP);
-      v1.subVectors(tipP, jP); v2.subVectors(target, jP);
-      v1.addScaledVector(axis, -v1.dot(axis));
-      v2.addScaledVector(axis, -v2.dot(axis));
-      if (v1.lengthSq() < 1e-10 || v2.lengthSq() < 1e-10) return;
-      let ang = Math.atan2(tmp.crossVectors(v1, v2).dot(axis), v1.dot(v2));
-      const st = F.ang[ji];
-      const nv = clamp(st[kind] + ang * 0.8, lim[0], lim[1]);
-      const delta = nv - st[kind];
-      if (Math.abs(delta) < 1e-6) return;
-      st[kind] = nv;
-      rotate(j, axis, delta);
-    };
-    for (let it = 0; it < 8; it++) {
-      for (let ji = F.joints.length - 1; ji >= 0; ji--) {
-        hinge(ji, flexAxis, 'flex');
-        if (ji === 0) hinge(0, dorsal, 'abd');
-      }
-      F.tip.getWorldPosition(tipP);
-      if (tipP.distanceToSquared(target) < 1e-8) break;
+    const p0 = P(F.joints[0]);
+    // 1) abduzione
+    const flat = (v) => v.clone().addScaledVector(D, -v.dot(D));
+    const fd = flat(P(F.tip).sub(p0)), td = flat(target.clone().sub(p0));
+    let abd = 0;
+    if (fd.lengthSq() > 1e-10 && td.lengthSq() > 1e-10) {
+      abd = Math.atan2(v3().crossVectors(fd, td).dot(D), fd.dot(td));
+      abd = clamp(abd, -L.abd, L.abd);
+      rotate(F.joints[0], D, abd);
     }
-    // accoppiamento naturale: la falangetta segue la falangina
-    if (!thumb) {
-      const want = F.ang[1].flex * 0.62;
-      const st = F.ang[2];
-      const nv = clamp(st.flex + (want - st.flex) * 0.25, 0, 1.25);
-      if (Math.abs(nv - st.flex) > 1e-6) { rotate(F.joints[2], flexAxis, nv - st.flex); st.flex = nv; }
+    // 2) flessione nel piano del dito
+    const p1 = P(F.joints[1]), p2 = P(F.joints[2]), pt = P(F.tip);
+    const ex = pt.clone().sub(p0).normalize();
+    const a = v3().crossVectors(D, ex).normalize();
+    const ey = v3().crossVectors(a, ex);
+    const to2 = (v) => [v.dot(ex), v.dot(ey)];
+    const v1 = to2(p1.clone().sub(p0)), v2 = to2(p2.clone().sub(p1)), v3_ = to2(pt.clone().sub(p2));
+    const t2 = to2(target.clone().sub(p0));
+    const R = (v, t) => [v[0] * Math.cos(t) - v[1] * Math.sin(t), v[0] * Math.sin(t) + v[1] * Math.cos(t)];
+    const add = (u, v) => [u[0] + v[0], u[1] + v[1]];
+    const w = (t2a) => add(v1, R(add(v2, R(v3_, L.c * t2a)), t2a));
+    const len = (v) => Math.hypot(v[0], v[1]);
+    const want = len(t2);
+    let lo = L.f2[0], hi = L.f2[1];
+    let th2;
+    if (len(w(lo)) <= want) th2 = lo;
+    else if (len(w(hi)) >= want) th2 = hi;
+    else {
+      for (let it = 0; it < 18; it++) { const m = (lo + hi) / 2; if (len(w(m)) > want) lo = m; else hi = m; }
+      th2 = (lo + hi) / 2;
     }
+    const W = w(th2);
+    const th1 = clamp(Math.atan2(W[0] * t2[1] - W[1] * t2[0], W[0] * t2[0] + W[1] * t2[1]), L.f1[0], L.f1[1]);
+    rotate(F.joints[0], a, th1);
+    rotate(F.joints[1], a, th2);
+    rotate(F.joints[2], a, L.c * th2);
+    F.ang[0].abd = abd; F.ang[0].flex = th1; F.ang[1].flex = th2; F.ang[2].flex = L.c * th2;
   }
 
   // ---------------- telecamera e dimensioni ----------------
