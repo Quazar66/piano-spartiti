@@ -1,5 +1,6 @@
 // Estrazione degli eventi musicali ("step") dallo spartito renderizzato da OSMD.
 import { assignFingering } from './fingering.js';
+import { voiceChord } from './chords.js';
 
 const NAMES = ['Do', 'Do♯', 'Re', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'Si♭', 'Si'];
 const FUND = { 0: 'Do', 2: 'Re', 4: 'Mi', 5: 'Fa', 7: 'Sol', 9: 'La', 11: 'Si' };
@@ -30,7 +31,7 @@ function pitchName(p, midi) {
  * Scorre lo spartito con il cursore OSMD e restituisce:
  *  steps: [{ ts, dt, notes: [{midi, name, hand, dur, tieCont, finger, gnote}] }]
  */
-export function extractSteps(osmd) {
+export function extractSteps(osmd, chordEvents = null) {
   const cursor = osmd.cursor;
   cursor.reset();
   const it = cursor.Iterator;
@@ -59,7 +60,7 @@ export function extractSteps(osmd) {
         notes.push({ midi, name: pitchName(n.Pitch, midi), staffId, hand: null, dur, tieCont, finger: null, gnote: gmap.get(n) || null, grace: !!ve.IsGrace });
       }
     }
-    steps.push({ ts, notes });
+    steps.push({ ts, notes, ci: steps.length });
     cursor.next();
   }
   cursor.reset();
@@ -70,6 +71,10 @@ export function extractSteps(osmd) {
   if (ordered[0] !== undefined) handOf.set(ordered[0], 'R');
   if (ordered[1] !== undefined) handOf.set(ordered[1], 'L');
   steps.forEach((s) => s.notes.forEach((n) => (n.hand = handOf.get(n.staffId) || null)));
+
+  // Sigle degli accordi -> note della mano sinistra
+  let chordCount = 0;
+  if (chordEvents && chordEvents.length) chordCount = addChords(osmd, steps, chordEvents);
 
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
@@ -94,7 +99,53 @@ export function extractSteps(osmd) {
     else n.finger = lastFinger.get(key) ?? null;
   }));
 
-  return { steps, staffCount: ordered.length };
+  return { steps, staffCount: chordCount ? Math.max(2, ordered.length) : ordered.length, chordCount };
+}
+
+/**
+ * Inserisce le note degli accordi nelle sigle: ogni accordo dura fino alla sigla seguente
+ * e viene ripetuto all'inizio di ogni battuta in cui continua.
+ */
+function addChords(osmd, steps, events) {
+  const ms = osmd.Sheet?.SourceMeasures || [];
+  const mStart = (i) => ms[i]?.AbsoluteTimestamp?.RealValue;
+  const mLen = (i) => ms[i]?.Duration?.RealValue ?? 1;
+  const last = steps.length ? steps[steps.length - 1] : null;
+  const endTs = ms.length ? mStart(ms.length - 1) + mLen(ms.length - 1) : (last ? last.ts + 1 : 0);
+  const evs = events
+    .map((e) => ({ ...e, ts: (mStart(e.measure) ?? NaN) + e.offset }))
+    .filter((e) => Number.isFinite(e.ts))
+    .sort((a, b) => a.ts - b.ts);
+  const segs = [];
+  evs.forEach((e, k) => {
+    const until = k + 1 < evs.length ? evs[k + 1].ts : endTs;
+    let t = e.ts;
+    // spezza alle stanghette (l'accordo si ribatte a ogni battuta)
+    for (let mi = e.measure; t < until - 1e-6; mi++) {
+      const mEnd = mi + 1 < ms.length ? mStart(mi + 1) : endTs;
+      const stop = Math.min(until, mEnd ?? until);
+      if (stop - t > 1e-6) segs.push({ ts: t, dur: stop - t, chord: e.chord, first: t === e.ts });
+      t = stop;
+      if (mi > ms.length) break;
+    }
+  });
+  const eq = (a, b) => Math.abs(a - b) < 1e-6;
+  for (const g of segs) {
+    let i = steps.findIndex((s) => s.ts > g.ts - 1e-6);
+    let st;
+    if (i >= 0 && eq(steps[i].ts, g.ts)) st = steps[i];
+    else {
+      // nessun evento del cursore in quel punto: nuovo step (il cursore resta sul precedente)
+      const at = i < 0 ? steps.length : i;
+      st = { ts: g.ts, notes: [], ci: at > 0 ? steps[at - 1].ci : 0, extra: true };
+      steps.splice(at, 0, st);
+    }
+    for (const midi of voiceChord(g.chord)) {
+      st.notes.push({ midi, name: midiName(midi), staffId: 'chord', hand: 'L', dur: g.dur, tieCont: false,
+        finger: null, gnote: null, grace: false, chord: g.chord.name });
+    }
+  }
+  return segs.length;
 }
 
 /** Tempo iniziale in BPM (semiminime al minuto). */

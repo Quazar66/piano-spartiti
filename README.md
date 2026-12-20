@@ -17,6 +17,10 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Vista 3D** (pulsante 🧊 3D, attiva di default): pianoforte tridimensionale con due mani 3D articolate
   che premono i tasti con la diteggiatura calcolata; la telecamera segue le mani. Se il dispositivo non supporta
   WebGL l'app torna automaticamente alla tastiera 2D. Si può toccare anche la tastiera 3D.
+- **Sigle degli accordi** (pulsante 🎸 Accordi): negli spartiti con le sigle sopra il pentagramma (es. *Am7*, *E7(#5)*,
+  *Bm7(b5)*, *C²*, *Sol7/Si*, *Mim7*), sia come sigle MusicXML sia come testo, in notazione anglosassone o italiana,
+  gli accordi vengono tradotti in note e suonati dalla mano sinistra (posizione stretta, ribattuti a ogni battuta),
+  con tasti, mani e diteggiatura. Attivi di default se lo spartito ha un solo pentagramma.
 - **Diteggiatura automatica** (dita 1–5) per note e accordi, calcolata con un modello a costi in stile Parncutt
   (programmazione dinamica sulle distanze tra coppie di dita); mostrata sui tasti e nel pannello “MD / MS”.
 - **Ingressi**: pianoforte digitale via **Web MIDI** (avviso quando lo colleghi), **microfono** (una nota alla volta),
@@ -101,6 +105,7 @@ js/score.js             estrazione delle note dallo spartito (cursore OSMD)
 js/fingering.js         diteggiatura automatica (modello Parncutt + Viterbi)
 js/keyboard.js          tastiera disegnata
 js/hands.js             mani del pianista sulla tastiera
+js/chords.js            sigle degli accordi → note
 js/piano3d.js           pianoforte e mani in 3D (Three.js)
 js/vendor/              Three.js r170 + GLTFLoader (licenza MIT, vedi LICENSE-three.txt)
 models/                 modelli 3D delle mani (WebXR Input Profiles, licenza MIT, vedi LICENSE-hands.md)

@@ -5,6 +5,7 @@ import { Keyboard } from './keyboard.js';
 import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
+import { extractChordEvents } from './chords.js';
 
 const $ = (s) => document.querySelector(s);
 const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626' };
@@ -168,6 +169,7 @@ async function loadScore(content, label) {
     $('#welcome').hidden = true;
     $('#scoreWrap').hidden = false;
     await osmd.load(content);
+    S.chordEvents = await extractChordEvents(content);
     osmd.zoom = S.zoom;
     osmd.render();
     osmd.cursor.show();
@@ -202,9 +204,10 @@ async function loadScore(content, label) {
 
 /** Ricava gli step dallo spartito renderizzato (anche dopo un nuovo render). */
 function rebuild() {
-  const { steps, staffCount } = extractSteps(S.osmd);
+  const { steps, staffCount } = extractSteps(S.osmd, chordsActive() ? S.chordEvents : null);
   S.steps = steps;
   S.staffCount = staffCount;
+  syncChords();
   S.cursorIdx = 0;
   S.current = [];
   view.resetHands();
@@ -324,6 +327,7 @@ function afterHandsChosen() {
 // ---------- cursore e visualizzazione ----------
 function moveCursorTo(i) {
   const c = S.osmd.cursor;
+  i = S.steps[i]?.ci ?? i; // gli step aggiunti per le sigle non hanno una posizione propria del cursore
   if (i === S.cursorIdx) return;
   if (i < S.cursorIdx && (typeof c.previous !== 'function' || S.cursorIdx - i > i)) {
     c.reset();
@@ -462,7 +466,9 @@ function renderFingerPanel() {
   const fn = (n) => `<span class="fn ${n.hand}${isAccomp(n) ? ' acc' : ''}">${n.name}${n.finger ? `<b>${n.finger}</b>` : ''}</span>`;
   const row = (ns, hand, label) => {
     const xs = ns.filter((n) => n.hand === hand).sort((a, b) => b.midi - a.midi);
-    return `<div class="row"><span class="h">${label}</span>${xs.map(fn).join('') || '·'}</div>`;
+    const ch = hand === 'L' && xs.find((n) => n.chord);
+    const tag = ch ? `<span class="chn">${esc(ch.chord)}</span>` : '';
+    return `<div class="row"><span class="h">${label}</span>${tag}${xs.map(fn).join('') || '·'}</div>`;
   };
   p.innerHTML = cols.map(({ j, ns }) => {
     const res = S.results.get(j);
@@ -736,6 +742,37 @@ $('#speed').addEventListener('input', (e) => {
   S.speed = e.target.value / 100;
   $('#speedOut').textContent = e.target.value + '%';
 });
+// ---------- sigle degli accordi ----------
+function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+/** Accordi suonati: scelta salvata, altrimenti attivi solo se lo spartito ha un solo pentagramma. */
+function chordsActive() {
+  if (!S.chordEvents || !S.chordEvents.length) return false;
+  const pref = localStorage.getItem('chords');
+  if (pref === '1') return true;
+  if (pref === '0') return false;
+  return (S.osmd?.Sheet?.Staves?.length || 1) < 2;
+}
+function syncChords() {
+  const b = $('#btnChords');
+  b.hidden = !(S.chordEvents && S.chordEvents.length);
+  b.classList.toggle('on', chordsActive());
+  $('#btnHands').disabled = S.staffCount < 2;
+}
+$('#btnChords').addEventListener('click', () => {
+  const on = !chordsActive();
+  localStorage.setItem('chords', on ? '1' : '0');
+  stopPlay();
+  clearTimeout(S.timer);
+  S.waiting = null;
+  const ts = S.steps[S.idx]?.ts ?? 0;
+  S.results.clear();
+  S.osmd.cursor.reset();
+  rebuild();
+  let i = S.steps.findIndex((s) => s.ts >= ts - 1e-6);
+  showStep(i < 0 ? 0 : i);
+  toast(on ? '🎸 Accordi delle sigle: suonati dalla mano sinistra' : '🎸 Accordi delle sigle disattivati');
+});
+
 $('#btnFing').addEventListener('click', () => {
   S.showFing = !S.showFing;
   $('#btnFing').classList.toggle('on', S.showFing);
