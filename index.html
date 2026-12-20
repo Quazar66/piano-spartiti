@@ -51,8 +51,8 @@
         <button class="btn big" id="btnExample2">🎼 Inno alla gioia</button>
       </div>
       <ul class="tips">
-        <li>🎧 <b>Ascolto</b>: l'app suona lo spartito nota per nota e mostra tasti e diteggiatura.</li>
-        <li>🎯 <b>Esercizio</b>: suona tu, l'app aspetta la nota giusta e la segna in verde o in rosso.</li>
+        <li>🎧 <b>Ascolto</b>: l'app suona lo spartito nota per nota e mostra le mani del pianista con la diteggiatura.</li>
+        <li>🎯 <b>Esercizio</b>: suona tu, l'app aspetta la nota giusta: se sbagli te la ripropone finché non la suoni correttamente.</li>
         <li>🎹 Collega un pianoforte digitale via USB/MIDI (Chrome/Android/PC) oppure usa il 🎤 microfono o i tasti a schermo.</li>
       </ul>
       <p class="hint">Gli spartiti MusicXML si esportano da MuseScore, Finale, Sibelius, Dorico o si scaricano da musescore.com e IMSLP.</p>
@@ -89,11 +89,9 @@
       <span class="bad">✘ <b id="statBad">0</b></span>
       <span>🎯 <b id="statPct">–</b></span>
     </div>
-    <label class="chk" id="retryWrap" hidden title="Se sbagli, l'app aspetta finché suoni la nota giusta">
-      <input type="checkbox" id="chkRetry"> Ripeti se sbaglio
-    </label>
     <div class="right">
       <button class="btn small" id="btnFing" title="Mostra/nascondi diteggiatura">🖐 <span class="t">Dita</span></button>
+      <button class="btn small" id="btnHandView" title="Mostra/nascondi le mani del pianista sulla tastiera">👐 <span class="t">Pianista</span></button>
       <button class="btn small" id="btnZoomOut" title="Riduci spartito">A−</button>
       <button class="btn small" id="btnZoomIn" title="Ingrandisci spartito">A+</button>
       <span class="audio-status" id="audioStatus" title="Suono">🔇</span>

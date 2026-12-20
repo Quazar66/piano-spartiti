@@ -12,6 +12,8 @@ export class Keyboard {
     this.lo = 48;
     this.hi = 84;
     this.showNames = true;
+    this.wk = 40;
+    this.onLayout = null;
     this.build();
     window.addEventListener('resize', () => this.layout());
   }
@@ -67,6 +69,7 @@ export class Keyboard {
     const avail = this.el.clientWidth || window.innerWidth;
     const wk = Math.max(30, avail / whites);
     const bk = wk * 0.62;
+    this.wk = wk;
     this.inner.style.width = `${wk * whites}px`;
     let wi = 0;
     for (const [m, k] of this.keys) {
@@ -79,7 +82,10 @@ export class Keyboard {
         wi++;
       }
     }
+    this.onLayout?.();
   }
+
+  isBlackKey(m) { return isBlack(m); }
 
   clear() {
     for (const k of this.keys.values()) {
@@ -107,6 +113,19 @@ export class Keyboard {
     k.classList.add(cls);
     clearTimeout(k._ft);
     k._ft = setTimeout(() => k.classList.remove(cls), kind === 'hit' ? 250 : 700);
+  }
+
+  /** Richiamo visivo sui tasti da suonare (dopo un errore). */
+  pulse(midis) {
+    midis.forEach((m) => {
+      const k = this.keys.get(m);
+      if (!k) return;
+      k.classList.remove('pulse');
+      void k.offsetWidth;
+      k.classList.add('pulse');
+      clearTimeout(k._pt);
+      k._pt = setTimeout(() => k.classList.remove('pulse'), 1300);
+    });
   }
 
   /** Scorre la tastiera per mostrare le note indicate. */

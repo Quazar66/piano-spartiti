@@ -11,12 +11,16 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Ascolto**: esecuzione nota per nota con cursore, note colorate, pianoforte campionato (Salamander via Tone.js,
   con sintetizzatore di riserva), velocità 25–200 %, avanti / indietro / ricomincia.
 - **Tastiera** sotto lo spartito: blu = mano destra, arancione = mano sinistra, grigio = suonata dall'app; nomi Do‑Re‑Mi.
+- **Mani del pianista** (pulsante 👐 Pianista): sulla tastiera sono disegnate le due mani; il dito indicato dalla
+  diteggiatura si appoggia sul tasto da suonare, le altre dita restano nella posizione naturale e le note tenute restano
+  sotto le dita, come se suonasse un vero pianista.
 - **Diteggiatura automatica** (dita 1–5) per note e accordi, calcolata con un modello a costi in stile Parncutt
   (programmazione dinamica sulle distanze tra coppie di dita); mostrata sui tasti e nel pannello “MD / MS”.
 - **Ingressi**: pianoforte digitale via **Web MIDI** (avviso quando lo colleghi), **microfono** (una nota alla volta),
   **tocco** sui tasti a schermo. Sul PC anche la tastiera del computer: `A W S E D F T G Y H U J K` = Do4…Do5, `Spazio` = play.
-- **Esercizio**: l'app aspetta la nota/accordo giusto, segna verde o rosso e passa alla successiva
-  (opzione “Ripeti se sbaglio”); statistiche di precisione.
+- **Esercizio**: l'app aspetta la nota/accordo giusto; se sbagli te lo ripropone (tasto evidenziato e suono
+  di riferimento) finché non lo suoni correttamente, poi passa al successivo. Verde = giusto al primo colpo,
+  rosso = giusto dopo uno o più errori; statistiche di precisione.
 - **PDF**: apertura di spartiti PDF in sola lettura (pagine a schermo, ▲/▼ per girare pagina, zoom A−/A+),
   con tastiera, pianoforte MIDI e microfono utilizzabili per suonare liberamente. Ascolto, diteggiatura ed esercizio
   richiedono MusicXML: il pulsante **❓ Come convertirlo** spiega come ottenerlo (vedi sotto).
@@ -93,6 +97,7 @@ js/app.js               logica: caricamento, ascolto, esercizio, controlli
 js/score.js             estrazione delle note dallo spartito (cursore OSMD)
 js/fingering.js         diteggiatura automatica (modello Parncutt + Viterbi)
 js/keyboard.js          tastiera disegnata
+js/hands.js             mani del pianista sulla tastiera
 js/audio.js             suono (Tone.js + Salamander, sintetizzatore di riserva)
 js/input.js             Web MIDI e riconoscimento dal microfono
 js/pdf.js               visualizzazione PDF (pdf.js)
