@@ -32,7 +32,7 @@ Solo HTML + JavaScript, nessuna compilazione.
   rosso = giusto dopo uno o più errori; statistiche di precisione.
 - **PDF**: apertura di spartiti PDF in sola lettura (pagine a schermo, ▲/▼ per girare pagina, zoom A−/A+),
   con tastiera, pianoforte MIDI e microfono utilizzabili per suonare liberamente. Ascolto, diteggiatura ed esercizio
-  richiedono MusicXML: il pulsante **❓ Come convertirlo** spiega come ottenerlo (vedi sotto).
+  richiedono MusicXML: il pulsante **🔄 Converti in MusicXML** guida la conversione (convertitore gratuito di MuseScore, basato su Audiveris) e riapre il file convertito (vedi sotto).
 - **Offline**: dopo la prima apertura funziona anche senza rete.
 
 ## Prova in locale

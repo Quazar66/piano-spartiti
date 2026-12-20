@@ -324,6 +324,11 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 }
 #pdfBar .pdf-nav { margin-left: auto; display: flex; gap: 6px; }
 .howto-list { padding-left: 1.2em; line-height: 1.5; }
+.conv-steps { padding-left: 1.3em; line-height: 1.5; }
+.conv-steps li { margin-bottom: 12px; }
+.conv-steps .btn { margin-top: 6px; display: inline-flex; text-decoration: none; }
+.conv-alt { margin: 6px 0 4px; }
+.conv-alt summary { cursor: pointer; font-weight: 600; }
 .howto-list li { margin-bottom: 6px; }
 #convertDialog { max-width: min(560px, 94vw); }
 body.pdf-mode .transport, body.pdf-mode .speed, body.pdf-mode #stats, body.pdf-mode #btnHandView,

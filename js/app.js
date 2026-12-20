@@ -240,6 +240,8 @@ async function loadPdf(data, label) {
   clearTimeout(S.timer);
   S.waiting = null;
   $('#loading').hidden = false;
+  // copia del PDF per poterlo salvare e caricare sul convertitore (pdf.js si "prende" i dati originali)
+  S.pdfFile = { blob: new Blob([data.slice()], { type: 'application/pdf' }), name: (label || 'spartito') + '.pdf' };
   try {
     $('#welcome').hidden = true;
     $('#scoreWrap').hidden = true;
@@ -260,7 +262,7 @@ async function loadPdf(data, label) {
     syncHandView();
     syncView();
     $('#fingerPanel').hidden = true;
-    toast(`📄 PDF aperto (${pages} ${pages === 1 ? 'pagina' : 'pagine'}): solo lettura`, 3500);
+    toast(`📄 PDF aperto (${pages} ${pages === 1 ? 'pagina' : 'pagine'}). Per suonarlo premi 🔄 Converti in MusicXML`, 4500);
   } catch (e) {
     console.error(e);
     exitPdf();
@@ -278,7 +280,23 @@ function exitPdf() {
   $('#pdfView').hidden = true;
   $('#pdfBar').hidden = true;
 }
-$('#btnConvert').addEventListener('click', () => $('#convertDialog').showModal());
+$('#btnConvert').addEventListener('click', () => {
+  $('#btnPdfSave').hidden = !S.pdfFile;
+  $('#convertDialog').showModal();
+});
+$('#btnPdfSave').addEventListener('click', () => {
+  if (!S.pdfFile) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(S.pdfFile.blob);
+  a.download = S.pdfFile.name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+});
+$('#btnOpenConverted').addEventListener('click', () => {
+  $('#convertDialog').close();
+  $('#fileInput').click();
+});
 document.querySelectorAll('.howto').forEach((a) => a.addEventListener('click', (e) => {
   e.preventDefault();
   $('#convertDialog').showModal();

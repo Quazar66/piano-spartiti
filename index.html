@@ -61,8 +61,8 @@
       <div id="score"></div>
     </div>
     <div id="pdfBar" hidden>
-      <span>📄 <b>PDF</b>: solo lettura (ascolto, diteggiatura ed esercizio richiedono MusicXML)</span>
-      <button class="btn small" id="btnConvert">❓ Come convertirlo</button>
+      <span>📄 <b>PDF</b>: solo lettura. Per ascolto, diteggiatura ed esercizio:</span>
+      <button class="btn small primary" id="btnConvert">🔄 Converti in MusicXML</button>
       <span class="pdf-nav">
         <button class="btn small" id="btnPageUp" title="Pagina precedente">▲ Pag.</button>
         <button class="btn small" id="btnPageDown" title="Pagina successiva">▼ Pag.</button>
@@ -129,23 +129,41 @@
 
   <dialog id="convertDialog">
     <form method="dialog">
-      <h2>📄 Da PDF a MusicXML</h2>
-      <p>Un PDF è solo un'<b>immagine</b> dello spartito: l'app può mostrarlo, ma per suonarlo, calcolare la
-        diteggiatura e farti esercitare deve conoscere le note. Serve quindi convertirlo in <b>MusicXML</b> con un
-        programma di riconoscimento musicale (OMR):</p>
-      <ol class="howto-list">
-        <li><b>MuseScore Studio</b> (gratuito, PC/Mac): menu <i>File → Importa PDF</i> (usa il servizio online
-          gratuito di musescore.com, serve un account). Controlla e correggi le note, poi
-          <i>File → Esporta → MusicXML</i>.</li>
-        <li><b>Audiveris</b> (gratuito e open source, PC): apri il PDF, <i>Book → Transcribe book</i>, poi
-          <i>Book → Export book</i> per ottenere il file <code>.mxl</code>.</li>
-        <li><b>Su tablet/telefono</b>: app come <i>PlayScore 2</i> o <i>Newzik</i> leggono PDF e foto ed esportano
-          MusicXML (l'esportazione è spesso a pagamento).</li>
+      <h2>🔄 Converti il PDF in MusicXML</h2>
+      <p>Il PDF è solo un'<b>immagine</b> dello spartito: per suonarlo, calcolare la diteggiatura e farti esercitare
+        l'app deve conoscere le note. La conversione la fa un programma di riconoscimento musicale (OMR); quello
+        gratuito di <b>MuseScore</b> (basato su Audiveris) funziona dal browser, anche su tablet. Tre passi:</p>
+      <ol class="conv-steps">
+        <li>
+          <b>Tieni a portata il PDF.</b> Se non lo hai già salvato sul dispositivo:
+          <button type="button" class="btn small" id="btnPdfSave">⬇️ Salva il PDF</button>
+        </li>
+        <li>
+          <b>Convertilo su MuseScore</b> (serve un account gratuito): carica il PDF nella pagina che si apre e attendi
+          il risultato (arriva anche per e-mail). Apri lo spartito ottenuto, controlla le note e scaricalo come
+          <b>MusicXML</b> (<i>Download → MusicXML</i>).
+          <a class="btn small primary" id="lnkMuseConv" href="https://musescore.com/import" target="_blank" rel="noopener">🌐 Apri il convertitore</a>
+        </li>
+        <li>
+          <b>Apri qui il file convertito</b> (<code>.mxl</code>, <code>.musicxml</code> o <code>.xml</code>):
+          <button type="button" class="btn small primary" id="btnOpenConverted">📂 Apri il MusicXML</button>
+        </li>
       </ol>
+      <details class="conv-alt">
+        <summary>Altri modi per convertire</summary>
+        <ul class="howto-list">
+          <li><b>MuseScore Studio</b> (gratuito, PC/Mac): <i>File → Importa PDF</i> usa lo stesso servizio; poi
+            <i>File → Esporta → MusicXML</i>. Utile anche se il sito offre solo il file <code>.mscz</code>.</li>
+          <li><b>Audiveris</b> (gratuito e open source, PC, funziona senza internet):
+            <a href="https://github.com/Audiveris/audiveris/releases" target="_blank" rel="noopener">scaricalo qui</a>,
+            apri il PDF, <i>Book → Transcribe book</i>, poi <i>Book → Export book</i> per ottenere il <code>.mxl</code>.</li>
+          <li><b>App per tablet/telefono</b> come <i>PlayScore 2</i> o <i>Newzik</i> leggono PDF e foto ed esportano
+            MusicXML (l'esportazione è spesso a pagamento).</li>
+        </ul>
+      </details>
       <p class="muted">Il riconoscimento automatico non è mai perfetto: controlla le note prima di studiare.
-        Poi apri qui il file <code>.mxl</code>/<code>.musicxml</code> con 📂 Apri.</p>
-      <p class="muted">Molti spartiti si trovano già in MusicXML su musescore.com e IMSLP.</p>
-      <menu><button class="btn primary" value="ok">Ho capito</button></menu>
+        Molti spartiti si trovano già in MusicXML su musescore.com e IMSLP.</p>
+      <menu><button class="btn" value="ok">Chiudi</button></menu>
     </form>
   </dialog>
 
