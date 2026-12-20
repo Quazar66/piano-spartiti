@@ -113,6 +113,14 @@ main { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-di
 .fcol .row { display: flex; gap: 3px; align-items: center; min-height: 20px; white-space: nowrap; }
 .fcol .row .h { font-size: 10px; font-weight: 700; color: var(--muted); width: 18px; }
 .fn { display: inline-flex; align-items: center; gap: 2px; }
+.chn i { font-style: normal; font-weight: 600; opacity: .8; }
+.chn i::before { content: '· '; }
+#chordNow { position: relative; height: 0; z-index: 6; }
+#chordNow span { position: absolute; left: 10px; top: 8px; padding: 3px 10px; border-radius: 10px; background: rgba(255,255,255,.92); color: var(--L); font-weight: 700; font-size: 15px; box-shadow: 0 1px 4px rgba(0,0,0,.25); pointer-events: none; }
+#chordNow i { font-style: normal; color: #6b5a45; font-weight: 600; }
+#chordNow i::before { content: '· '; }
+body.pdf-mode #chordNow { display: none; }
+svg text.it-chord { fill: var(--L); font-style: italic; }
 .chn { font-weight: 700; color: var(--L); margin-right: 5px; padding: 0 4px; border: 1px solid currentColor; border-radius: 6px; font-size: .85em; white-space: nowrap; }
 .fn b {
   display: inline-flex; width: 17px; height: 17px; border-radius: 50%; align-items: center; justify-content: center;
@@ -316,6 +324,11 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 }
 #pdfBar .pdf-nav { margin-left: auto; display: flex; gap: 6px; }
 .howto-list { padding-left: 1.2em; line-height: 1.5; }
+.conv-steps { padding-left: 1.3em; line-height: 1.5; }
+.conv-steps li { margin-bottom: 12px; }
+.conv-steps .btn { margin-top: 6px; display: inline-flex; text-decoration: none; }
+.conv-alt { margin: 6px 0 4px; }
+.conv-alt summary { cursor: pointer; font-weight: 600; }
 .howto-list li { margin-bottom: 6px; }
 #convertDialog { max-width: min(560px, 94vw); }
 body.pdf-mode .transport, body.pdf-mode .speed, body.pdf-mode #stats, body.pdf-mode #btnHandView,

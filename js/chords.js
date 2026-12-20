@@ -155,11 +155,7 @@ function harmonyChord(h) {
   let root = null, rootName = '';
   const rs = txt(h, 'root > root-step');
   if (rs) { root = stepPc(rs, txt(h, 'root > root-alter')); rootName = rs + accTxt(txt(h, 'root > root-alter')); }
-  else {
-    const num = txt(h, 'numeral > numeral-root');
-    if (!num) return null;
-    return null; // numerali romani: non gestiti
-  }
+  else return null; // senza fondamentale (N.C., numeri romani, funzioni): non suonata
   if (kind === 'none') return null;
   // se il nome mostrato è una sigla leggibile, la usiamo (più fedele: es. "m7(b5)")
   if (kind === 'other' && kText) {
@@ -194,17 +190,44 @@ function kindLabel(k) {
 // ---------------------------------------------------------------------------
 // Lettura del file: eventi {measure, offset (in semibrevi dall'inizio della battuta), chord}
 // ---------------------------------------------------------------------------
-export async function extractChordEvents(content) {
-  let xml = null;
+/** Testo MusicXML del file (anche da .mxl compresso), oppure null. */
+export async function readScoreXml(content) {
   try {
-    if (typeof content === 'string' && /^\s*(<\?xml|<!DOCTYPE|<score)/i.test(content)) xml = content;
-    else if (typeof content === 'string' && content.startsWith('PK')) xml = await unzipMxl(binToBytes(content));
-    else if (content instanceof ArrayBuffer) xml = await unzipMxl(new Uint8Array(content));
-  } catch (e) { console.warn('accordi: file non leggibile', e); }
+    if (typeof content === 'string' && /^\s*(\uFEFF)?\s*(<\?xml|<!DOCTYPE|<score)/i.test(content)) return content;
+    if (typeof content === 'string' && content.startsWith('PK')) return await unzipMxl(binToBytes(content));
+    if (content instanceof ArrayBuffer) return await unzipMxl(new Uint8Array(content));
+  } catch (e) { console.warn('file non leggibile', e); }
+  return null;
+}
+
+/**
+ * Toglie le sigle che OpenSheetMusicDisplay non sa gestire (senza fondamentale, es. "N.C."
+ * o sigle con numeri romani/funzioni): altrimenti lo spartito non si apre
+ * ("can't access property RootPitch"). Con all=true toglie tutte le sigle.
+ * Restituisce il nuovo XML, o null se non c'era nulla da togliere.
+ */
+export function stripBadHarmony(xml, all = false) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror')) return null;
+  let n = 0;
+  doc.querySelectorAll('harmony').forEach((h) => {
+    const step = h.querySelector('root > root-step')?.textContent.trim() || '';
+    const kind = h.querySelector('kind')?.textContent.trim() || '';
+    const bass = h.querySelector('bass');
+    const bad = !/^[A-G]$/.test(step) || !kind || (bass && !/^[A-G]$/.test(bass.querySelector('bass-step')?.textContent.trim() || ''));
+    if (all || bad) { h.remove(); n++; }
+  });
+  return n ? new XMLSerializer().serializeToString(doc) : null;
+}
+
+export async function extractChordEvents(content) {
+  const xml = await readScoreXml(content);
   if (!xml) return [];
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) return [];
   const events = [];
+  // testi del canto: servono per non scambiare una sillaba (es. "A") per una sigla
+  events.lyrics = new Set([...doc.querySelectorAll('lyric > text')].map((t) => t.textContent.trim()));
   for (const part of doc.querySelectorAll('part')) {
     let div = 1;
     const measures = [...part.children].filter((e) => e.tagName === 'measure');
@@ -237,7 +260,10 @@ export async function extractChordEvents(content) {
   }
   // stessa posizione: una sola sigla (preferisce <harmony>)
   events.sort((a, b) => a.measure - b.measure || a.offset - b.offset || (a.src === 'harmony' ? -1 : 1));
-  return events.filter((e, i) => i === 0 || e.measure !== events[i - 1].measure || Math.abs(e.offset - events[i - 1].offset) > 1e-6);
+  const lyr = events.lyrics;
+  const out = events.filter((e, i) => i === 0 || e.measure !== events[i - 1].measure || Math.abs(e.offset - events[i - 1].offset) > 1e-6);
+  out.lyrics = lyr;
+  return out;
 }
 
 /** Note dell'accordo per la mano sinistra, in posizione stretta (al massimo 5 note). */
@@ -251,6 +277,27 @@ export function voiceChord(c) {
   pcs = pcs.slice(0, 4);
   const up = pcs.map((p) => bottom + 1 + ((p - bottom - 1) % 12 + 12) % 12);
   return [bottom, ...up].sort((a, b) => a - b);
+}
+
+/**
+ * Nome italiano di una sigla anglosassone: "Am7" -> "Lam7", "E7(#5)" -> "Mi7(♯5)", "G7/B" -> "Sol7/Si".
+ * Restituisce null se la sigla è già in notazione italiana o non è riconosciuta.
+ */
+const IT = { C: 'Do', D: 'Re', E: 'Mi', F: 'Fa', G: 'Sol', A: 'La', B: 'Si' };
+const ACC_IT = { '#': '♯', '♯': '♯', '##': '𝄪', x: '𝄪', b: '♭', '♭': '♭', bb: '𝄫' };
+export function italianName(name) {
+  const t = String(name || '').trim();
+  if (!t || ROOT_SOL.test(t) && parseWith(t, false)) return null; // già italiana
+  if (!parseChordName(t)) return null;
+  const m = t.match(/^([A-G])(##|#|♯|bb|b|♭|x)?(.*)$/);
+  if (!m) return null;
+  let rest = m[3];
+  let bass = '';
+  const sl = rest.match(/\/([A-G])(##|#|♯|bb|b|♭|x)?$/);
+  if (sl) { bass = '/' + IT[sl[1]] + (ACC_IT[sl[2]] || ''); rest = rest.slice(0, sl.index); }
+  rest = rest.replace(/#/g, '♯').replace(/b(?=\d)/g, '♭');
+  if (/^aug/.test(rest)) rest = ' ' + rest;
+  return IT[m[1]] + (ACC_IT[m[2]] || '') + rest + bass;
 }
 
 export const pcName = (pc) => PC_NAMES[((pc % 12) + 12) % 12];
