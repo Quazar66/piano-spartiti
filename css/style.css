@@ -13,7 +13,7 @@
   --ok: #18a34a;
   --bad: #dc2626;
   --kb-h: clamp(96px, 22vh, 190px);
-  --hand-zone: clamp(44px, 9vh, 86px);
+  --hand-zone: clamp(50px, 10vh, 96px);
   --radius: 10px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
@@ -176,10 +176,10 @@ main { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-di
 .keyboard.with-hands .key .finger { display: none; }
 .hand {
   position: absolute; inset: 0; transition: opacity .2s;
-  filter: drop-shadow(0 7px 5px rgba(0,0,0,.38));
+  filter: drop-shadow(0 4px 4px rgba(0,0,0,.28));
 }
 .hand.idle { opacity: .82; }
-.hand.acc { opacity: .55; filter: grayscale(.75) drop-shadow(0 7px 5px rgba(0,0,0,.3)); }
+.hand.acc { opacity: .55; filter: grayscale(.75) drop-shadow(0 4px 4px rgba(0,0,0,.22)); }
 .hand .palm, .hand .fing, .hand .thenar {
   position: absolute;
   transition: left var(--ht) ease-out, top var(--ht) ease-out, height var(--ht) ease-out,
@@ -189,46 +189,38 @@ main { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-di
 .hand .fing { transform-origin: 50% calc(var(--w) / 2); }
 .hand .fbody {
   position: absolute; inset: 0;
-  border-radius: calc(var(--w) * .5) calc(var(--w) * .5) 30% 30% / calc(var(--w) * .56) calc(var(--w) * .56) 12% 12%;
+  border: 1.5px solid #e19c84; border-bottom: 0;
+  border-radius: calc(var(--w) * .5) calc(var(--w) * .5) 0 0 / calc(var(--w) * .58) calc(var(--w) * .58) 0 0;
   background:
-    radial-gradient(calc(var(--w) * .36) 1.6px at 50% calc(var(--w) * 1.25), rgba(125, 70, 45, .5), transparent),
-    radial-gradient(calc(var(--w) * .38) 1.6px at 50% calc(var(--w) * 1.36), rgba(125, 70, 45, .25), transparent),
-    radial-gradient(calc(var(--w) * .36) 1.8px at 50% calc(var(--w) * 2.3), rgba(125, 70, 45, .45), transparent),
-    radial-gradient(calc(var(--w) * .38) 1.8px at 50% calc(var(--w) * 2.42), rgba(125, 70, 45, .22), transparent),
-    linear-gradient(90deg, #b9785a 0%, #dea582 16%, #f2c8a6 42%, #f6d4b6 52%, #e5b08c 80%, #b8775a 100%);
-  box-shadow: inset 0 -6px 8px -6px rgba(90, 45, 25, .35);
+    radial-gradient(calc(var(--w) * 0.16) 1px at calc(50% + var(--w) * -0.04) calc(var(--w) * 1.22), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.2) 1px at calc(50% + var(--w) * 0.02) calc(var(--w) * 1.31), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.14) 1px at calc(50% + var(--w) * -0.02) calc(var(--w) * 1.4), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.15) 1px at calc(50% + var(--w) * 0.03) calc(var(--w) * 2.25), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.19) 1px at calc(50% + var(--w) * -0.02) calc(var(--w) * 2.34), rgba(206, 128, 104, .75), transparent),
+    radial-gradient(calc(var(--w) * 0.13) 1px at calc(50% + var(--w) * 0.04) calc(var(--w) * 2.43), rgba(206, 128, 104, .75), transparent),
+    linear-gradient(90deg, #f6c6b0 0%, #fad3c1 25%, #fbd7c6 60%, #f3bea7 100%);
 }
 .hand .fbody::before { /* unghia */
-  content: ""; position: absolute; left: 50%; top: calc(var(--w) * .1); transform: translateX(-50%);
-  width: 60%; height: calc(var(--w) * .72);
-  border-radius: 46% 46% 38% 38% / 52% 52% 40% 40%;
-  background: linear-gradient(#fbeee6 0 12%, #f1cdbd 22%, #e8b8a5 70%, #f3d6c9 100%);
-  box-shadow: inset 0 0 0 1px rgba(150, 90, 70, .35), 0 1px 1px rgba(255,255,255,.4);
+  content: ""; position: absolute; left: 50%; top: calc(var(--w) * .09); transform: translateX(-50%);
+  width: 58%; height: calc(var(--w) * .78);
+  border-radius: 48% 48% 34% 34% / 50% 50% 34% 34%;
+  background: linear-gradient(#fff4ef 0 14%, #fde4da 24%, #fbdccf 100%);
+  border: 1.2px solid #e8a891;
 }
-.hand .f1 .fbody::before { width: 64%; height: calc(var(--w) * .8); }
-.hand .fing.down .fbody {
-  box-shadow: inset 0 -6px 8px -6px rgba(90, 45, 25, .35), inset 0 calc(var(--w) * .5) calc(var(--w) * .3) calc(var(--w) * -.35) rgba(90, 40, 20, .35);
-}
+.hand .f1 .fbody::before { width: 62%; height: calc(var(--w) * .82); }
+.hand .fing.down .fbody { background-color: #f8c9b4; border-color: #d98c72; }
 .hand .fing.tap .fbody { animation: fingerTap .16s ease-out; }
 @keyframes fingerTap { from { transform: translateY(8px) scale(.95); } to { transform: none; } }
 /* dorso */
 .hand .palm {
-  border-radius: calc(var(--kn) * 1.1) calc(var(--kn) * 1.1) 22% 22% / calc(var(--kn) * .85) calc(var(--kn) * .85) 10% 10%;
-  background:
-    radial-gradient(ellipse 35% 22% at 50% 30%, rgba(255, 228, 205, .45), transparent),
-    linear-gradient(90deg, #b9785a 0%, #dda280 10%, #eebf9b 35%, #f2c8a6 55%, #e2ab87 88%, #b9785a 100%);
+  border: 1.5px solid #e19c84; border-top-color: transparent;
+  border-radius: calc(var(--kn) * 1.15) calc(var(--kn) * 1.15) 30% 30% / calc(var(--kn) * .9) calc(var(--kn) * .9) 8% 8%;
+  background: linear-gradient(90deg, #f3bea7 0%, #f9cfbc 18%, #fbd7c6 55%, #f6c6b0 100%);
 }
-.hand .kn {
-  position: absolute; border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 40%, rgba(255, 236, 220, .75), rgba(240, 190, 160, .2) 55%, transparent 72%);
-  box-shadow: 0 3px 3px -2px rgba(120, 65, 40, .35);
-}
-.hand .thenar {
-  border-radius: 50% 50% 45% 45% / 42% 42% 58% 58%;
-  transform-origin: 50% 20%;
-}
-.hand-R .thenar { background: linear-gradient(90deg, #bb7a5b, #e3ab88 40%, #edbd99 75%, #e6b28e); }
-.hand-L .thenar { background: linear-gradient(270deg, #bb7a5b, #e3ab88 40%, #edbd99 75%, #e6b28e); }
+.hand .kn { display: none; }
+.hand .thenar { border-radius: 50% 50% 45% 45% / 42% 42% 58% 58%; transform-origin: 50% 20%; }
+.hand-R .thenar { background: linear-gradient(90deg, #f3bea7, #f9cfbc 45%, #fad3c1); border-left: 1.5px solid #e19c84; }
+.hand-L .thenar { background: linear-gradient(270deg, #f3bea7, #f9cfbc 45%, #fad3c1); border-right: 1.5px solid #e19c84; }
 /* numero del dito sul tasto */
 .hand-layer .num {
   position: absolute; z-index: 6; transform: translate(-50%, -100%) scale(.6); opacity: 0;

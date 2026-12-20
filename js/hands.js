@@ -6,7 +6,7 @@
 // Posizione naturale dei polpastrelli rispetto al pollice, in larghezze di tasto bianco
 const OFF = [0, 0, 1.15, 2.1, 3.0, 3.85];
 // Larghezza delle dita rispetto al tasto bianco (1 = pollice … 5 = mignolo)
-const WID = [0, 0.74, 0.6, 0.62, 0.58, 0.5];
+const WID = [0, 0.68, 0.52, 0.54, 0.51, 0.45];
 // Arretramento delle nocche (la nocca del medio è la più avanzata)
 const KNUCKLE_FWD = [0, 0, 0.12, 0.18, 0.12, 0];
 
@@ -144,7 +144,7 @@ export class Hands {
     // dorso: le nocche restano compatte, centrate sotto le dita 2-5
     const kn = wk * 0.64; // distanza tra le nocche
     const cx = (xs[2] + xs[3] + xs[4] + xs[5]) / 4;
-    const K = H + Z * 0.3; // linea delle nocche
+    const K = H + Z * 0.48; // linea delle nocche
     const kx = [], ky = [];
     for (let f = 2; f <= 5; f++) {
       kx[f] = cx + dir * (f - 3.5) * kn;
