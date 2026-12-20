@@ -2,6 +2,7 @@
 import { extractSteps, getBpm, colorGNote } from './score.js';
 import { initAudio, playNotes, onAudioStatus, recentlyPlayed, stopAll } from './audio.js';
 import { Keyboard } from './keyboard.js';
+import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
 
@@ -25,8 +26,8 @@ const S = {
   results: new Map(),
   stats: { ok: 0, bad: 0 },
   waiting: null,
-  retry: false,
   showFing: true,
+  handView: localStorage.getItem('handView') !== '0', // mani del pianista sulla tastiera
   loaded: false,
   current: [], // note grafiche evidenziate ora
   lastWidth: window.innerWidth,
@@ -52,6 +53,15 @@ const wholeSec = () => 240 / S.bpm / S.speed; // durata di una semibreve in seco
 
 // ---------- tastiera ----------
 const kb = new Keyboard($('#keyboard'), (m) => onNoteOn(m, 'touch'), (m) => onNoteOff(m, 'touch'));
+const hands = new Hands(kb);
+kb.onLayout = () => hands.render(false);
+function syncHandView() {
+  const on = S.handView && !S.pdf;
+  $('#keyboard').classList.toggle('with-hands', on);
+  $('#btnHandView').classList.toggle('on', S.handView);
+  hands.enabled = on;
+  if (on) hands.render(false);
+}
 
 // ---------- audio ----------
 onAudioStatus((s) => {
@@ -97,6 +107,7 @@ async function loadScore(content, label) {
   try {
     const osmd = ensureOsmd();
     exitPdf();
+    syncHandView();
     $('#welcome').hidden = true;
     $('#scoreWrap').hidden = false;
     await osmd.load(content);
@@ -138,6 +149,7 @@ function rebuild() {
   S.staffCount = staffCount;
   S.cursorIdx = 0;
   S.current = [];
+  hands.reset();
   const all = steps.flatMap((s) => s.notes.map((n) => n.midi));
   if (all.length) kb.setRange(Math.min(...all), Math.max(...all));
   recolorResults();
@@ -181,6 +193,8 @@ async function loadPdf(data, label) {
     ['#controls', '#keyboard'].forEach((s) => ($(s).hidden = false));
     kb.setRange(48, 83);
     kb.clear();
+    hands.reset();
+    syncHandView();
     $('#fingerPanel').hidden = true;
     toast(`📄 PDF aperto (${pages} ${pages === 1 ? 'pagina' : 'pagine'}): solo lettura`, 3500);
   } catch (e) {
@@ -233,6 +247,7 @@ $('#handDialog').querySelectorAll('input[name=hands]').forEach((r) => r.addEvent
 $('#handDialog').addEventListener('close', () => {
   S.hands = $('#handDialog').querySelector('input[name=hands]:checked').value;
   S.accomp = $('#chkAccomp').checked;
+  hands.reset();
   initAudio();
   afterHandsChosen();
 });
@@ -314,7 +329,37 @@ function showStep(i) {
     shown.push(n.midi);
   });
   kb.reveal(shown);
+  // mani del pianista: ogni dito sul suo tasto (anche le note legate restano tenute)
+  hands.update(
+    handNotes(i),
+    { dur: st.dt * wholeSec() * 1000, nums: S.showFing, show: { R: visible({ hand: 'R' }), L: visible({ hand: 'L' }) } },
+  );
   renderFingerPanel();
+}
+
+/**
+ * Note sotto le dita allo step i: quelle che iniziano ora più quelle iniziate prima
+ * e ancora tenute (es. un accordo in semibreve mentre l'altra mano prosegue).
+ */
+function handNotes(i) {
+  const st = S.steps[i];
+  const out = [];
+  const used = new Set(); // mano+dito già occupati
+  const add = (n, held) => {
+    if (!n.hand || !n.finger || n.grace || !visible(n)) return;
+    const k = n.hand + n.finger;
+    const km = n.hand + ':' + n.midi;
+    if (used.has(k) || used.has(km)) return;
+    used.add(k); used.add(km);
+    out.push({ midi: n.midi, finger: n.finger, hand: n.hand, held, accomp: isAccomp(n) });
+  };
+  st.notes.filter((n) => !n.tieCont).forEach((n) => add(n, false));
+  st.notes.filter((n) => n.tieCont).forEach((n) => add(n, true));
+  for (let j = i - 1; j >= 0 && st.ts - S.steps[j].ts < 4; j--) {
+    const sj = S.steps[j];
+    sj.notes.forEach((n) => { if (!n.tieCont && sj.ts + n.dur > st.ts + 1e-6) add(n, true); });
+  }
+  return out;
 }
 
 function renderFingerPanel() {
@@ -420,7 +465,7 @@ function enterStep(i) {
     }
     return;
   }
-  S.waiting = { i, expected: new Set(expected.map((n) => n.midi)), matched: new Set(), acc, accPlayed: false, wrong: false };
+  S.waiting = { i, expected: new Set(expected.map((n) => n.midi)), matched: new Set(), acc, accPlayed: false, wrong: false, lastHint: 0 };
 }
 
 function judge(ok) {
@@ -431,7 +476,7 @@ function judge(ok) {
   if (ok) S.stats.ok++; else S.stats.bad++;
   updateStats();
   showStep(w.i);
-  S.timer = setTimeout(() => enterStep(w.i + 1), ok ? 180 : 650);
+  S.timer = setTimeout(() => enterStep(w.i + 1), ok ? 180 : 450);
 }
 
 function updateStats() {
@@ -480,13 +525,24 @@ function onNoteOn(midi, src) {
   } else {
     if (w.matched.has(m)) return;
     kb.flash(midi, 'bad');
-    if (S.retry) {
-      if (!w.wrong) { w.wrong = true; toast('✘ Nota sbagliata, riprova', 1200); }
-    } else {
-      w.wrong = true;
-      judge(false);
-    }
+    // nota sbagliata: l'esercizio non va avanti finché non suoni quella giusta
+    w.wrong = true;
+    toast('✘ Nota sbagliata: riprova', 1200);
+    repropose(w);
   }
+}
+/** Ripropone la nota (o l'accordo) da suonare: la evidenzia e la fa sentire. */
+function repropose(w) {
+  setTimeout(() => {
+    if (S.waiting !== w) return;
+    const todo = [...w.expected].filter((m) => !w.matched.has(m));
+    kb.pulse(todo);
+    const now = Date.now();
+    if (now - w.lastHint > 1200) {
+      w.lastHint = now;
+      playNotes(todo, 0.7);
+    }
+  }, 450);
 }
 function onNoteOff(midi, src) {
   if (src === 'midi') { heldMidi.delete(midi); kb.keys.get(midi)?.classList.remove('pressed'); }
@@ -555,7 +611,6 @@ function setMode(m) {
   const practice = m === 'practice';
   $('#btnPlay').hidden = practice;
   $('#stats').hidden = !practice;
-  $('#retryWrap').hidden = !practice;
   if (!S.loaded) return;
   if (practice) {
     initAudio();
@@ -599,13 +654,18 @@ $('#speed').addEventListener('input', (e) => {
   S.speed = e.target.value / 100;
   $('#speedOut').textContent = e.target.value + '%';
 });
-$('#chkRetry').addEventListener('change', (e) => (S.retry = e.target.checked));
 $('#btnFing').addEventListener('click', () => {
   S.showFing = !S.showFing;
   $('#btnFing').classList.toggle('on', S.showFing);
   if (S.loaded) showStep(S.idx);
 });
 $('#btnFing').classList.toggle('on', S.showFing);
+$('#btnHandView').addEventListener('click', () => {
+  S.handView = !S.handView;
+  localStorage.setItem('handView', S.handView ? '1' : '0');
+  syncHandView();
+});
+syncHandView();
 
 function rerender() {
   if (S.pdf) { pdfView.render(S.zoom / baseZoom()); return; }
