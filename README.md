@@ -9,7 +9,7 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Spartito**: caricamento di file MusicXML/.mxl (OpenSheetMusicDisplay) + esempio *Inno alla gioia* a 2 righe.
 - **Scelta delle mani**: entrambe / solo destra / solo sinistra, con opzione “l'app suona l'altra mano”.
 - **Ascolto**: esecuzione nota per nota con cursore, note colorate, pianoforte campionato (Salamander via Tone.js,
-  con sintetizzatore di riserva), velocità 25–200 %, avanti / indietro / ricomincia.
+  con sintetizzatore di riserva), velocità 5–200 %, avanti / indietro / ricomincia.
 - **Tastiera** sotto lo spartito: blu = mano destra, arancione = mano sinistra, grigio = suonata dall'app; nomi Do‑Re‑Mi.
 - **Mani del pianista** (pulsante 👐 Pianista): sulla tastiera sono disegnate le due mani; il dito indicato dalla
   diteggiatura si appoggia sul tasto da suonare, le altre dita restano nella posizione naturale e le note tenute restano

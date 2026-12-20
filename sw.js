@@ -1,5 +1,5 @@
 // Service worker: l'app funziona anche offline dopo la prima apertura.
-const VERSION = 'piano-spartiti-v6';
+const VERSION = 'piano-spartiti-v7';
 const SHELL = [
   './',
   'index.html',
