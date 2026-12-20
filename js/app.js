@@ -134,7 +134,7 @@ function playGroup(notes) {
   // raggruppa per durata per suonare insieme le note dell'accordo
   const byDur = new Map();
   notes.forEach((n) => {
-    const d = Math.min(4, n.dur * wholeSec());
+    const d = Math.min(n.chord ? 16 : 6, n.dur * wholeSec());
     const k = d.toFixed(3);
     if (!byDur.has(k)) byDur.set(k, []);
     byDur.get(k).push(n.midi);
@@ -420,7 +420,7 @@ function soundingNotes(i) {
   const st = S.steps[i];
   const out = [];
   st.notes.forEach((n) => { if (n.tieCont && visible(n)) out.push(n); });
-  for (let j = i - 1; j >= 0 && st.ts - S.steps[j].ts < 4; j--) {
+  for (let j = i - 1; j >= 0 && st.ts - S.steps[j].ts < 16; j--) {
     const sj = S.steps[j];
     sj.notes.forEach((n) => { if (visible(n) && sj.ts + n.dur > st.ts + 1e-6) out.push(n); });
   }
@@ -441,7 +441,7 @@ function handNotes(i) {
   };
   st.notes.filter((n) => !n.tieCont).forEach((n) => add(n, false));
   st.notes.filter((n) => n.tieCont).forEach((n) => add(n, true));
-  for (let j = i - 1; j >= 0 && st.ts - S.steps[j].ts < 4; j--) {
+  for (let j = i - 1; j >= 0 && st.ts - S.steps[j].ts < 16; j--) {
     const sj = S.steps[j];
     sj.notes.forEach((n) => { if (!n.tieCont && sj.ts + n.dur > st.ts + 1e-6) add(n, true); });
   }

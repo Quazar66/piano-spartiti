@@ -19,7 +19,7 @@ Solo HTML + JavaScript, nessuna compilazione.
   WebGL l'app torna automaticamente alla tastiera 2D. Si può toccare anche la tastiera 3D.
 - **Sigle degli accordi** (pulsante 🎸 Accordi): negli spartiti con le sigle sopra il pentagramma (es. *Am7*, *E7(#5)*,
   *Bm7(b5)*, *C²*, *Sol7/Si*, *Mim7*), sia come sigle MusicXML sia come testo, in notazione anglosassone o italiana,
-  gli accordi vengono tradotti in note e suonati dalla mano sinistra (posizione stretta, ribattuti a ogni battuta),
+  gli accordi vengono tradotti in note e suonati dalla mano sinistra (posizione stretta, tenuti fino alla sigla successiva),
   con tasti, mani e diteggiatura. Attivi di default se lo spartito ha un solo pentagramma.
 - **Diteggiatura automatica** (dita 1–5) per note e accordi, calcolata con un modello a costi in stile Parncutt
   (programmazione dinamica sulle distanze tra coppie di dita); mostrata sui tasti e nel pannello “MD / MS”.
