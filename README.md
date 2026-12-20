@@ -14,6 +14,9 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Mani del pianista** (pulsante 👐 Pianista): sulla tastiera sono disegnate le due mani; il dito indicato dalla
   diteggiatura si appoggia sul tasto da suonare, le altre dita restano nella posizione naturale e le note tenute restano
   sotto le dita, come se suonasse un vero pianista.
+- **Vista 3D** (pulsante 🧊 3D, attiva di default): pianoforte tridimensionale con due mani 3D articolate
+  che premono i tasti con la diteggiatura calcolata; la telecamera segue le mani. Se il dispositivo non supporta
+  WebGL l'app torna automaticamente alla tastiera 2D. Si può toccare anche la tastiera 3D.
 - **Diteggiatura automatica** (dita 1–5) per note e accordi, calcolata con un modello a costi in stile Parncutt
   (programmazione dinamica sulle distanze tra coppie di dita); mostrata sui tasti e nel pannello “MD / MS”.
 - **Ingressi**: pianoforte digitale via **Web MIDI** (avviso quando lo colleghi), **microfono** (una nota alla volta),
@@ -98,6 +101,9 @@ js/score.js             estrazione delle note dallo spartito (cursore OSMD)
 js/fingering.js         diteggiatura automatica (modello Parncutt + Viterbi)
 js/keyboard.js          tastiera disegnata
 js/hands.js             mani del pianista sulla tastiera
+js/piano3d.js           pianoforte e mani in 3D (Three.js)
+js/vendor/              Three.js r170 + GLTFLoader (licenza MIT, vedi LICENSE-three.txt)
+models/                 modelli 3D delle mani (WebXR Input Profiles, licenza MIT, vedi LICENSE-hands.md)
 js/audio.js             suono (Tone.js + Salamander, sintetizzatore di riserva)
 js/input.js             Web MIDI e riconoscimento dal microfono
 js/pdf.js               visualizzazione PDF (pdf.js)

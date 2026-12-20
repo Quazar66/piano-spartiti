@@ -63,6 +63,63 @@ function syncHandView() {
   if (on) hands.render(false);
 }
 
+// ---------- vista 3D (tastiera e mani in prospettiva) ----------
+let p3d = null; // Piano3D, caricato solo quando serve
+let p3dLoading = null;
+// inoltra alla tastiera 2D e, se attiva, a quella 3D
+const view = {
+  setRange(lo, hi) { kb.setRange(lo, hi); p3d?.setRange(lo, hi); },
+  clear() { kb.clear(); p3d?.clear(); },
+  highlight(m, hand, finger, acc) { kb.highlight(m, hand, finger, acc); p3d?.highlight(m, hand, finger, acc); },
+  reveal(ms) { kb.reveal(ms); },
+  flash(m, kind) { kb.flash(m, kind); p3d?.flash(m, kind); },
+  pulse(ms) { kb.pulse(ms); p3d?.pulse(ms); },
+  press(m, on) { kb.keys.get(m)?.classList.toggle('pressed', on); p3d?.press(m, 'midi', on); },
+  resetHands() { hands.reset(); p3d?.resetHands(); },
+};
+const webglOk = (() => {
+  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; }
+})();
+S.view3d = webglOk && localStorage.getItem('view3d') !== '0';
+
+async function ensure3d() {
+  if (p3d) return p3d;
+  if (!p3dLoading) {
+    p3dLoading = (async () => {
+      const { Piano3D } = await import('./piano3d.js');
+      const p = new Piano3D($('#piano3d'), (m) => onNoteOn(m, 'touch'), (m) => onNoteOff(m, 'touch'));
+      await p.init();
+      return p;
+    })();
+  }
+  try {
+    p3d = await p3dLoading;
+  } catch (e) {
+    console.error(e);
+    p3dLoading = null;
+    S.view3d = false;
+    toast('⚠️ Vista 3D non disponibile su questo dispositivo: uso la tastiera 2D', 4500);
+    syncView();
+    return null;
+  }
+  // allinea la vista 3D allo stato attuale
+  if (S.steps.length) {
+    const all = S.steps.flatMap((st) => st.notes.map((n) => n.midi));
+    p3d.setRange(Math.min(...all), Math.max(...all));
+  } else p3d.setRange(48, 83);
+  if (S.loaded) showStep(S.idx);
+  return p3d;
+}
+
+function syncView() {
+  const on = S.view3d && webglOk;
+  document.body.classList.toggle('v3d', on);
+  $('#btn3D').classList.toggle('on', on);
+  $('#btn3D').hidden = !webglOk;
+  $('#btnHandView').hidden = on;
+  if (on && (S.loaded || S.pdf)) ensure3d();
+}
+
 // ---------- audio ----------
 onAudioStatus((s) => {
   $('#audioStatus').textContent = s === 'piano' ? '🎹 Pianoforte' : '🔈 Sintetizzatore';
@@ -124,6 +181,7 @@ async function loadScore(content, label) {
     document.title = `${title} · Piano Spartiti`;
     S.loaded = true;
     ['#controls', '#keyboard', '#legend'].forEach((s) => ($(s).hidden = false));
+    syncView();
     $('#btnHands').disabled = S.staffCount < 2;
     kb.layout();
     if (!S.steps.length) throw new Error('Nessuna nota trovata nello spartito.');
@@ -149,9 +207,9 @@ function rebuild() {
   S.staffCount = staffCount;
   S.cursorIdx = 0;
   S.current = [];
-  hands.reset();
+  view.resetHands();
   const all = steps.flatMap((s) => s.notes.map((n) => n.midi));
-  if (all.length) kb.setRange(Math.min(...all), Math.max(...all));
+  if (all.length) view.setRange(Math.min(...all), Math.max(...all));
   recolorResults();
 }
 
@@ -191,10 +249,12 @@ async function loadPdf(data, label) {
     $('#pieceTitle').textContent = label;
     document.title = `${label} · Piano Spartiti`;
     ['#controls', '#keyboard'].forEach((s) => ($(s).hidden = false));
-    kb.setRange(48, 83);
-    kb.clear();
-    hands.reset();
+    view.setRange(48, 83);
+    view.clear();
+    view.resetHands();
+    p3d?.setPlaying([]);
     syncHandView();
+    syncView();
     $('#fingerPanel').hidden = true;
     toast(`📄 PDF aperto (${pages} ${pages === 1 ? 'pagina' : 'pagine'}): solo lettura`, 3500);
   } catch (e) {
@@ -247,7 +307,7 @@ $('#handDialog').querySelectorAll('input[name=hands]').forEach((r) => r.addEvent
 $('#handDialog').addEventListener('close', () => {
   S.hands = $('#handDialog').querySelector('input[name=hands]:checked').value;
   S.accomp = $('#chkAccomp').checked;
-  hands.reset();
+  view.resetHands();
   initAudio();
   afterHandsChosen();
 });
@@ -321,19 +381,23 @@ function showStep(i) {
     if (rc && !isAccomp(n)) return rc;
     return isAccomp(n) ? '#9a8f7c' : COLORS[n.hand] || COLORS.R;
   });
-  kb.clear();
+  view.clear();
   const shown = [];
   st.notes.forEach((n) => {
     if (n.tieCont || !visible(n)) return;
-    kb.highlight(n.midi, n.hand || 'R', S.showFing ? n.finger : null, isAccomp(n));
+    view.highlight(n.midi, n.hand || 'R', S.showFing ? n.finger : null, isAccomp(n));
     shown.push(n.midi);
   });
-  kb.reveal(shown);
+  view.reveal(shown);
   // mani del pianista: ogni dito sul suo tasto (anche le note legate restano tenute)
-  hands.update(
-    handNotes(i),
-    { dur: st.dt * wholeSec() * 1000, nums: S.showFing, show: { R: visible({ hand: 'R' }), L: visible({ hand: 'L' }) } },
-  );
+  const hn = handNotes(i);
+  const hopts = { dur: st.dt * wholeSec() * 1000, nums: S.showFing, show: { R: visible({ hand: 'R' }), L: visible({ hand: 'L' }) } };
+  hands.update(hn, hopts);
+  if (p3d) {
+    p3d.updateHands(hn, hopts);
+    // in ascolto i tasti suonati dall'app si abbassano; in esercizio li abbassi tu
+    p3d.setPlaying(S.mode === 'listen' ? hn.map((n) => n.midi) : hn.filter((n) => n.accomp).map((n) => n.midi));
+  }
   renderFingerPanel();
 }
 
@@ -504,9 +568,9 @@ function onNoteOn(midi, src) {
   if (src === 'mic' && recentlyPlayed(midi)) return; // eco dell'accompagnamento
   initAudio();
   if (src === 'touch') playNotes([midi], 0.9);
-  if (src === 'midi') { heldMidi.add(midi); kb.keys.get(midi)?.classList.add('pressed'); }
+  if (src === 'midi') { heldMidi.add(midi); view.press(midi, true); }
   const w = S.waiting;
-  if (S.mode !== 'practice' || !w) { kb.flash(midi, 'hit'); return; }
+  if (S.mode !== 'practice' || !w) { view.flash(midi, 'hit'); return; }
 
   let m = midi;
   let match = w.expected.has(m);
@@ -517,14 +581,14 @@ function onNoteOn(midi, src) {
   }
   if (match) {
     w.matched.add(m);
-    kb.flash(midi, 'ok');
+    view.flash(midi, 'ok');
     if (S.accomp && !w.accPlayed && w.acc.length) { w.accPlayed = true; playGroup(w.acc); }
     // con il microfono si riconosce una nota alla volta: basta una nota dell'accordo
     const complete = src === 'mic' || [...w.expected].every((e) => w.matched.has(e));
     if (complete) judge(!w.wrong);
   } else {
     if (w.matched.has(m)) return;
-    kb.flash(midi, 'bad');
+    view.flash(midi, 'bad');
     // nota sbagliata: l'esercizio non va avanti finché non suoni quella giusta
     w.wrong = true;
     toast('✘ Nota sbagliata: riprova', 1200);
@@ -536,7 +600,7 @@ function repropose(w) {
   setTimeout(() => {
     if (S.waiting !== w) return;
     const todo = [...w.expected].filter((m) => !w.matched.has(m));
-    kb.pulse(todo);
+    view.pulse(todo);
     const now = Date.now();
     if (now - w.lastHint > 1200) {
       w.lastHint = now;
@@ -545,7 +609,7 @@ function repropose(w) {
   }, 450);
 }
 function onNoteOff(midi, src) {
-  if (src === 'midi') { heldMidi.delete(midi); kb.keys.get(midi)?.classList.remove('pressed'); }
+  if (src === 'midi') { heldMidi.delete(midi); view.press(midi, false); }
 }
 
 // tastiera del computer (comodo per provare): A W S E D F T G Y H U J K = Do4..Do5
@@ -666,6 +730,12 @@ $('#btnHandView').addEventListener('click', () => {
   syncHandView();
 });
 syncHandView();
+$('#btn3D').addEventListener('click', () => {
+  S.view3d = !S.view3d;
+  localStorage.setItem('view3d', S.view3d ? '1' : '0');
+  syncView();
+});
+syncView();
 
 function rerender() {
   if (S.pdf) { pdfView.render(S.zoom / baseZoom()); return; }
@@ -703,4 +773,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 // Supporto test/automazione: espone lo stato
-window.__piano = { S, onNoteOn, loadExample, setMode };
+window.__piano = { S, onNoteOn, loadExample, setMode, get p3d() { return p3d; } };

@@ -1,5 +1,5 @@
 // Service worker: l'app funziona anche offline dopo la prima apertura.
-const VERSION = 'piano-spartiti-v3';
+const VERSION = 'piano-spartiti-v4';
 const SHELL = [
   './',
   'index.html',
@@ -9,6 +9,12 @@ const SHELL = [
   'js/audio.js',
   'js/keyboard.js',
   'js/hands.js',
+  'js/piano3d.js',
+  'js/vendor/three.module.min.js',
+  'js/vendor/GLTFLoader.js',
+  'js/vendor/BufferGeometryUtils.js',
+  'models/hand-left.glb',
+  'models/hand-right.glb',
   'js/fingering.js',
   'js/input.js',
   'js/pdf.js',
