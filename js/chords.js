@@ -155,11 +155,7 @@ function harmonyChord(h) {
   let root = null, rootName = '';
   const rs = txt(h, 'root > root-step');
   if (rs) { root = stepPc(rs, txt(h, 'root > root-alter')); rootName = rs + accTxt(txt(h, 'root > root-alter')); }
-  else {
-    const num = txt(h, 'numeral > numeral-root');
-    if (!num) return null;
-    return null; // numerali romani: non gestiti
-  }
+  else return null; // senza fondamentale (N.C., numeri romani, funzioni): non suonata
   if (kind === 'none') return null;
   // se il nome mostrato è una sigla leggibile, la usiamo (più fedele: es. "m7(b5)")
   if (kind === 'other' && kText) {
@@ -194,13 +190,38 @@ function kindLabel(k) {
 // ---------------------------------------------------------------------------
 // Lettura del file: eventi {measure, offset (in semibrevi dall'inizio della battuta), chord}
 // ---------------------------------------------------------------------------
-export async function extractChordEvents(content) {
-  let xml = null;
+/** Testo MusicXML del file (anche da .mxl compresso), oppure null. */
+export async function readScoreXml(content) {
   try {
-    if (typeof content === 'string' && /^\s*(<\?xml|<!DOCTYPE|<score)/i.test(content)) xml = content;
-    else if (typeof content === 'string' && content.startsWith('PK')) xml = await unzipMxl(binToBytes(content));
-    else if (content instanceof ArrayBuffer) xml = await unzipMxl(new Uint8Array(content));
-  } catch (e) { console.warn('accordi: file non leggibile', e); }
+    if (typeof content === 'string' && /^\s*(\uFEFF)?\s*(<\?xml|<!DOCTYPE|<score)/i.test(content)) return content;
+    if (typeof content === 'string' && content.startsWith('PK')) return await unzipMxl(binToBytes(content));
+    if (content instanceof ArrayBuffer) return await unzipMxl(new Uint8Array(content));
+  } catch (e) { console.warn('file non leggibile', e); }
+  return null;
+}
+
+/**
+ * Toglie le sigle che OpenSheetMusicDisplay non sa gestire (senza fondamentale, es. "N.C."
+ * o sigle con numeri romani/funzioni): altrimenti lo spartito non si apre
+ * ("can't access property RootPitch"). Con all=true toglie tutte le sigle.
+ * Restituisce il nuovo XML, o null se non c'era nulla da togliere.
+ */
+export function stripBadHarmony(xml, all = false) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror')) return null;
+  let n = 0;
+  doc.querySelectorAll('harmony').forEach((h) => {
+    const step = h.querySelector('root > root-step')?.textContent.trim() || '';
+    const kind = h.querySelector('kind')?.textContent.trim() || '';
+    const bass = h.querySelector('bass');
+    const bad = !/^[A-G]$/.test(step) || !kind || (bass && !/^[A-G]$/.test(bass.querySelector('bass-step')?.textContent.trim() || ''));
+    if (all || bad) { h.remove(); n++; }
+  });
+  return n ? new XMLSerializer().serializeToString(doc) : null;
+}
+
+export async function extractChordEvents(content) {
+  const xml = await readScoreXml(content);
   if (!xml) return [];
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) return [];

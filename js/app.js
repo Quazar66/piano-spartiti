@@ -5,7 +5,7 @@ import { Keyboard } from './keyboard.js';
 import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
-import { extractChordEvents, italianName } from './chords.js';
+import { extractChordEvents, italianName, readScoreXml, stripBadHarmony } from './chords.js';
 
 const $ = (s) => document.querySelector(s);
 const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626' };
@@ -168,10 +168,24 @@ async function loadScore(content, label) {
     syncHandView();
     $('#welcome').hidden = true;
     $('#scoreWrap').hidden = false;
-    await osmd.load(content);
     S.chordEvents = await extractChordEvents(content);
-    osmd.zoom = S.zoom;
-    osmd.render();
+    // sigle non gestite da OSMD: vanno tolte prima di aprire lo spartito
+    const xml = await readScoreXml(content);
+    const clean = xml && stripBadHarmony(xml);
+    try {
+      await osmd.load(clean || content);
+      osmd.zoom = S.zoom;
+      osmd.render();
+    } catch (e) {
+      // ultima possibilità: spartito senza sigle (gli accordi restano comunque suonabili)
+      const bare = xml && stripBadHarmony(xml, true);
+      if (!bare) throw e;
+      console.warn('Spartito riaperto senza sigle:', e);
+      await osmd.load(bare);
+      osmd.zoom = S.zoom;
+      osmd.render();
+      toast('ℹ️ Le sigle degli accordi non si possono disegnare in questo spartito: restano suonabili con 🎸', 5000);
+    }
     osmd.cursor.show();
     S.results.clear();
     S.stats = { ok: 0, bad: 0 };
