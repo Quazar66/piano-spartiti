@@ -11,9 +11,12 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Ascolto**: esecuzione nota per nota con cursore, note colorate, pianoforte campionato (Salamander via Tone.js,
   con sintetizzatore di riserva), velocità 5–200 %, avanti / indietro / ricomincia.
 - **Sezione da ripetere** (pulsante 🔁 Sezione): si tocca la prima e l'ultima battuta sullo spartito e la porzione
-  viene evidenziata in verde. In Ascolto la sezione si ripete in loop; in Esercizio, finita la sezione, l'app mostra la
+  viene evidenziata in verde. In Ascolto, a fine sezione la riproduzione si ferma e torna all'inizio della sezione;
+  con il pulsante 🔂 Ripeti (ripetizione automatica) riparte invece da capo in loop. Vale anche per il brano intero. In Esercizio, finita la sezione, l'app mostra la
   precisione e propone *Ripeti sezione*, *Sezione successiva* (stesso numero di battute) o *Prosegui il brano*.
   Toccando di nuovo il pulsante (✕) si torna al brano intero.
+- **Esercizio con accordi**: se in un accordo si sbaglia anche una sola nota, l'accordo va rifatto per intero
+  (tutte le note), finché non è giusto.
 - **Tastiera** sotto lo spartito: blu = mano destra, arancione = mano sinistra, grigio = suonata dall'app; nomi Do‑Re‑Mi.
 - **Mani del pianista** (pulsante 👐 Pianista): sulla tastiera sono disegnate le due mani; il dito indicato dalla
   diteggiatura si appoggia sul tasto da suonare, le altre dita restano nella posizione naturale e le note tenute restano

@@ -37,6 +37,7 @@ const S = {
   sel: null, // sezione da ripetere: { from, to } (indici di battuta)
   picking: null, // selezione in corso: { from? }
   loops: 0, // giri completati della sezione in ascolto
+  loop: localStorage.getItem('loop') === '1', // ripetizione automatica in ascolto
 };
 const pdfView = new PdfView($('#pdfView'));
 
@@ -551,11 +552,16 @@ function tick(i) {
   S.timer = setTimeout(() => {
     const { a, b } = range();
     if (i >= b) {
-      if (!S.sel) { stopPlay(); return; }
-      // sezione: si ricomincia dall'inizio della sezione
-      S.loops++;
-      toast(`🔁 Battute ${selLabel()} · giro ${S.loops + 1}`, 1500);
-      tick(a);
+      if (S.loop) {
+        // ripetizione automatica: si ricomincia dall'inizio (della sezione o del brano)
+        S.loops++;
+        toast(`🔂 ${S.sel ? 'Battute ' + selLabel() : 'Brano'} · giro ${S.loops + 1}`, 1500);
+        tick(a);
+        return;
+      }
+      // fine: si ferma e torna all'inizio, pronto per riascoltare
+      stopPlay();
+      showStep(a);
       return;
     }
     tick(i + 1);
@@ -662,11 +668,13 @@ function onNoteOn(midi, src) {
     const complete = src === 'mic' || [...w.expected].every((e) => w.matched.has(e));
     if (complete) judge(!w.wrong);
   } else {
-    if (w.matched.has(m)) return;
     view.flash(midi, 'bad');
-    // nota sbagliata: l'esercizio non va avanti finché non suoni quella giusta
+    // nota sbagliata: l'esercizio non va avanti finché non suoni quella giusta;
+    // se è un accordo va rifatto tutto, non solo le note mancanti
     w.wrong = true;
-    toast('✘ Nota sbagliata: riprova', 1200);
+    const chord = w.expected.size > 1;
+    w.matched.clear();
+    toast(chord ? '✘ Nota sbagliata: rifai tutto l\'accordo' : '✘ Nota sbagliata: riprova', 1500);
     repropose(w);
   }
 }
@@ -675,6 +683,7 @@ function repropose(w) {
   setTimeout(() => {
     if (S.waiting !== w) return;
     const todo = [...w.expected].filter((m) => !w.matched.has(m));
+    if (!todo.length) return;
     view.pulse(todo);
     const now = Date.now();
     if (now - w.lastHint > 1200) {
@@ -749,6 +758,7 @@ function setMode(m) {
   S.waiting = null;
   const practice = m === 'practice';
   $('#btnPlay').hidden = practice;
+  $('#btnLoop').hidden = practice;
   $('#stats').hidden = !practice;
   if (!S.loaded) return;
   if (practice) {
@@ -913,6 +923,21 @@ function setSection(sel) {
   else showStep(range().a);
 }
 
+function syncLoopBtn() {
+  const b = $('#btnLoop');
+  b.classList.toggle('on', S.loop);
+  b.title = S.loop
+    ? 'Ripetizione automatica attiva: a fine sezione (o brano) riparte da capo. Tocca per spegnerla'
+    : 'Ripetizione automatica spenta: a fine sezione (o brano) si ferma e torna all\'inizio. Tocca per accenderla';
+}
+$('#btnLoop').addEventListener('click', () => {
+  S.loop = !S.loop;
+  localStorage.setItem('loop', S.loop ? '1' : '0');
+  syncLoopBtn();
+  toast(S.loop ? '🔂 Ripetizione automatica attiva' : '⏹ Ripetizione automatica spenta: alla fine si ferma e torna all\'inizio', 2500);
+});
+syncLoopBtn();
+
 $('#btnSection').addEventListener('click', () => {
   if (!S.loaded) return;
   if (S.sel) { setSection(null); toast('🔁 Sezione tolta: si torna al brano intero'); return; }
@@ -938,7 +963,7 @@ $('#score').addEventListener('click', (e) => {
   setSection({ from: a, to: b });
   toast(S.mode === 'practice'
     ? `🔁 Esercizio sulle battute ${selLabel()}`
-    : `🔁 Battute ${selLabel()}: premi ▶ per ascoltarle in ripetizione`, 3500);
+    : `🔁 Battute ${selLabel()}: premi ▶ per ascoltarle${S.loop ? ' in ripetizione' : ''}`, 3500);
 });
 
 /** Fine della sezione in modalità Esercizio. */
