@@ -111,6 +111,7 @@ export class Hands {
         d.style.webkitMaskImage = fade;
         d.style.maskImage = fade;
         d.style.transformOrigin = `${FING[f].base[0]}px ${FING[f].base[1]}px`;
+        d.addEventListener('animationend', () => d.classList.remove('tap'));
         fingers[f] = d;
       }
       const nums = [];
@@ -144,6 +145,8 @@ export class Hands {
     this.root.classList.toggle('nonum', !this.nums);
     const t = this.dur ? Math.max(50, Math.min(170, this.dur * 0.4)) : 130;
     this.root.style.setProperty('--ht', `${t}ms`);
+    const tap = this.dur ? Math.max(90, Math.min(220, this.dur * 0.6)) : 200;
+    this.root.style.setProperty('--tap', `${tap}ms`);
     const H = this.kb.inner.clientHeight;
     const Z = Math.max(0, this.root.clientHeight - H);
     const wk = this.kb.wk || 40;

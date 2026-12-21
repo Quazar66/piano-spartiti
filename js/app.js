@@ -427,9 +427,11 @@ function showStep(i) {
   });
   view.clear();
   const shown = [];
+  const strikeMs = Math.max(90, Math.min(220, st.dt * wholeSec() * 600));
   st.notes.forEach((n) => {
     if (n.tieCont || !visible(n)) return;
     view.highlight(n.midi, n.hand || 'R', S.showFing ? n.finger : null, isAccomp(n));
+    kb.strike(n.midi, strikeMs); // ogni nuova pressione si vede, anche sulla stessa nota
     shown.push(n.midi);
   });
   // i tasti restano colorati per tutta la durata della nota (note tenute e legate)
