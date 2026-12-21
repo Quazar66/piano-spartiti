@@ -25,7 +25,8 @@ Solo HTML + JavaScript, nessuna compilazione.
   A ogni nuova pressione (anche quando la stessa nota si ripete) il dito scende brevemente e il tasto si abbassa.
 - **Vista 3D** (pulsante 🧊 3D, attiva di default): pianoforte tridimensionale con due mani 3D articolate
   che premono i tasti con la diteggiatura calcolata; la telecamera segue le mani. Se il dispositivo non supporta
-  WebGL l'app torna automaticamente alla tastiera 2D. Si può toccare anche la tastiera 3D.
+  WebGL l'app torna automaticamente alla tastiera 2D.
+  A ogni nuova nota (anche ripetuta) il dito si alza e si ritrae, poi ricade sul tasto, che risale e si riabbassa con un breve lampo. Si può toccare anche la tastiera 3D.
 - **Sigle degli accordi** (pulsante 🎸 Accordi): negli spartiti con le sigle sopra il pentagramma (es. *Am7*, *E7(#5)*,
   *Bm7(b5)*, *C²*, *Sol7/Si*, *Mim7*), sia come sigle MusicXML sia come testo, in notazione anglosassone o italiana,
   gli accordi vengono tradotti in note e suonati dalla mano sinistra (posizione stretta, tenuti fino alla sigla successiva),
