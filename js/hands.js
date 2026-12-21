@@ -119,6 +119,7 @@ export class Hands {
         const n = mk('num', this.root);
         n.textContent = f;
         n.dataset.hand = h;
+        n.addEventListener('animationend', () => n.classList.remove('tap'));
         nums[f] = n;
       }
       this.hands[h] = { el, palm, fingers, nums };
@@ -145,7 +146,7 @@ export class Hands {
     this.root.classList.toggle('nonum', !this.nums);
     const t = this.dur ? Math.max(50, Math.min(170, this.dur * 0.4)) : 130;
     this.root.style.setProperty('--ht', `${t}ms`);
-    const tap = this.dur ? Math.max(90, Math.min(220, this.dur * 0.6)) : 200;
+    const tap = this.dur ? Math.max(140, Math.min(320, this.dur * 0.7)) : 260;
     this.root.style.setProperty('--tap', `${tap}ms`);
     const H = this.kb.inner.clientHeight;
     const Z = Math.max(0, this.root.clientHeight - H);
@@ -248,6 +249,11 @@ export class Hands {
       // numero del dito sul tasto, davanti al polpastrello
       const num = hd.nums[f];
       num.classList.toggle('on', !!n);
+      if (n && fresh && !n.held) {
+        num.classList.remove('tap');
+        void num.offsetWidth;
+        num.classList.add('tap');
+      }
       num.classList.toggle('acc', this.lastAcc[h]);
       num.style.left = `${xs[f]}px`;
       num.style.top = `${Math.max(23, tip - 4)}px`; // sempre dentro la tastiera
