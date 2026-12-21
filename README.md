@@ -18,9 +18,10 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Esercizio con accordi**: se in un accordo si sbaglia anche una sola nota, l'accordo va rifatto per intero
   (tutte le note), finché non è giusto.
 - **Tastiera** sotto lo spartito: blu = mano destra, arancione = mano sinistra, grigio = suonata dall'app; nomi Do‑Re‑Mi.
-- **Mani del pianista** (pulsante 👐 Pianista): sulla tastiera sono disegnate le due mani; il dito indicato dalla
-  diteggiatura si appoggia sul tasto da suonare, le altre dita restano nella posizione naturale e le note tenute restano
-  sotto le dita, come se suonasse un vero pianista.
+- **Mani del pianista** (pulsante 👐 Pianista, vista 2D): sulla tastiera sono disegnate le due mani, ricavate
+  dall'illustrazione `img/mano.webp` (la sinistra è la stessa immagine specchiata) e scomposte in dorso e dita.
+  Il dito indicato dalla diteggiatura si appoggia sul tasto da suonare mantenendo le proporzioni: le dita lunghe
+  arrivano più in alto sul tasto, pollice e mignolo restano più in basso; le altre dita restano in posizione naturale.
 - **Vista 3D** (pulsante 🧊 3D, attiva di default): pianoforte tridimensionale con due mani 3D articolate
   che premono i tasti con la diteggiatura calcolata; la telecamera segue le mani. Se il dispositivo non supporta
   WebGL l'app torna automaticamente alla tastiera 2D. Si può toccare anche la tastiera 3D.

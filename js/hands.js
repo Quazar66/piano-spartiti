@@ -1,14 +1,64 @@
-// Mani del pianista disegnate sopra la tastiera, viste dall'alto: dorso con le
-// nocche, pollice laterale, dita affusolate con unghie e pieghe delle falangi.
-// Ogni dito si appoggia sul tasto indicato dalla diteggiatura; le dita partono
-// dalle nocche e si aprono a ventaglio quando la mano si allarga.
+// Mani del pianista disegnate sopra la tastiera (vista 2D), ricavate dall'illustrazione
+// img/mano.webp (mano destra vista dal dorso; la sinistra è la stessa immagine specchiata).
+// L'immagine è scomposta in dorso + 5 dita: ogni dito ruota attorno alla sua nocca e si
+// accorcia (dito curvo visto dall'alto) per appoggiare il polpastrello sul tasto indicato
+// dalla diteggiatura.
+
+const IMG = { src: 'img/mano.webp', w: 500, h: 597 };
+// Geometria delle dita nell'immagine (px): punta, nocca, mezza larghezza in punta e alla base
+const FING = {
+  1: { tip: [35, 318], base: [215, 440], ht: 36, hb: 42 },
+  2: { tip: [145, 72], base: [208, 305], ht: 31, hb: 34 },
+  3: { tip: [255, 15], base: [270, 262], ht: 31, hb: 31 },
+  4: { tip: [342, 42], base: [335, 268], ht: 30, hb: 29 },
+  5: { tip: [442, 128], base: [392, 292], ht: 27, hb: 27 },
+};
+const KN_X = (208 + 270 + 335 + 392) / 4; // centro delle nocche 2-5 nell'immagine
+const KN_Y = 290;
+const KN_GAP = (392 - 208) / 3; // distanza tra le nocche nell'immagine
 
 // Posizione naturale dei polpastrelli rispetto al pollice, in larghezze di tasto bianco
 const OFF = [0, 0, 1.15, 2.1, 3.0, 3.85];
-// Larghezza delle dita rispetto al tasto bianco (1 = pollice … 5 = mignolo)
-const WID = [0, 0.68, 0.52, 0.54, 0.51, 0.45];
-// Arretramento delle nocche (la nocca del medio è la più avanzata)
-const KNUCKLE_FWD = [0, 0, 0.12, 0.18, 0.12, 0];
+// Accorciamento naturale delle dita viste dall'alto (dito appena curvo sul tasto)
+const NAT_K = 0.88;
+
+const geo = {};
+for (let f = 1; f <= 5; f++) {
+  const { tip, base, ht, hb } = FING[f];
+  const L = Math.hypot(tip[0] - base[0], tip[1] - base[1]);
+  const ux = (tip[0] - base[0]) / L, uy = (tip[1] - base[1]) / L;
+  const px = -uy, py = ux;
+  const t2 = [tip[0] + ux * 22, tip[1] + uy * 22]; // un po' oltre la punta
+  const b2 = [base[0] - ux * 14, base[1] - uy * 14]; // un po' dentro il dorso (copre la giunzione)
+  geo[f] = {
+    L,
+    head: heading(ux, uy),
+    poly: [
+      [t2[0] + px * ht, t2[1] + py * ht], [t2[0] - px * ht, t2[1] - py * ht],
+      [b2[0] - px * hb, b2[1] - py * hb], [b2[0] + px * hb, b2[1] + py * hb],
+    ],
+    cut: [[base[0] + px * hb, base[1] + py * hb], [base[0] - px * hb, base[1] - py * hb]].sort((a, b) => a[0] - b[0]),
+  };
+}
+// dorso: tutta l'immagine tranne le dita (taglio lungo le basi)
+const PALM = [
+  [0, IMG.h], geo[1].cut[0], geo[1].cut[1],
+  geo[2].cut[0], geo[2].cut[1], geo[3].cut[0], geo[3].cut[1],
+  geo[4].cut[0], geo[4].cut[1], geo[5].cut[0], geo[5].cut[1],
+  [IMG.w, 290], [IMG.w, IMG.h],
+];
+const clip = (pts) => `polygon(${pts.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(',')})`;
+/** Sfumatura lungo l'asse del dito: trasparente sotto la nocca, piena subito sopra. */
+function baseFade(f) {
+  const a = geo[f].head, r = (a * Math.PI) / 180;
+  const dx = Math.sin(r), dy = -Math.cos(r);
+  const len = Math.abs(IMG.w * dx) + Math.abs(IMG.h * dy);
+  const [bx, by] = FING[f].base;
+  const t = (bx - IMG.w / 2) * dx + (by - IMG.h / 2) * dy + len / 2;
+  return `linear-gradient(${a.toFixed(2)}deg, transparent ${(t - 13).toFixed(1)}px, #000 ${(t + 1).toFixed(1)}px)`;
+}
+/** Direzione di un vettore in gradi, in senso orario a partire dall'alto (come CSS rotate). */
+function heading(x, y) { return (Math.atan2(x, -y) * 180) / Math.PI; }
 
 export class Hands {
   constructor(kb) {
@@ -44,17 +94,21 @@ export class Hands {
     for (const h of ['R', 'L']) {
       const el = mk(`hand hand-${h}`, this.root);
       el.hidden = true;
+      el.style.width = `${IMG.w}px`;
+      el.style.height = `${IMG.h}px`;
+      const palm = mk('palm', el);
+      palm.style.clipPath = clip(PALM);
       const fingers = [];
-      // le dita stanno sotto il dorso: le basi spariscono sotto le nocche
       for (let f = 1; f <= 5; f++) {
         const d = mk(`fing f${f}`, el);
-        mk('fbody', d);
+        d.style.clipPath = clip(geo[f].poly);
+        // la base del dito sfuma nel dorso: niente linea di taglio visibile
+        const fade = baseFade(f);
+        d.style.webkitMaskImage = fade;
+        d.style.maskImage = fade;
+        d.style.transformOrigin = `${FING[f].base[0]}px ${FING[f].base[1]}px`;
         fingers[f] = d;
       }
-      const palm = mk('palm', el);
-      const knuckles = [];
-      for (let f = 2; f <= 5; f++) knuckles[f] = mk('kn', palm);
-      const thenar = mk('thenar', el);
       const nums = [];
       for (let f = 1; f <= 5; f++) {
         const n = mk('num', this.root);
@@ -62,7 +116,7 @@ export class Hands {
         n.dataset.hand = h;
         nums[f] = n;
       }
-      this.hands[h] = { el, palm, thenar, fingers, knuckles, nums };
+      this.hands[h] = { el, palm, fingers, nums };
     }
     inner.appendChild(this.root);
   }
@@ -121,7 +175,7 @@ export class Hands {
     hd.el.classList.toggle('acc', this.lastAcc[h]);
     hd.el.classList.toggle('idle', !now.length);
 
-    const dir = h === 'R' ? 1 : -1; // mano sinistra: pollice a destra
+    const dir = h === 'R' ? 1 : -1; // mano sinistra: pollice a destra (immagine specchiata)
     const xs = [];
     for (let f = 1; f <= 5; f++) {
       if (known.has(f)) { xs[f] = known.get(f); continue; }
@@ -141,39 +195,43 @@ export class Hands {
     const down = new Map();
     now.forEach((n) => { if (!down.has(n.finger)) down.set(n.finger, n); });
 
-    // dorso: le nocche restano compatte, centrate sotto le dita 2-5
-    const kn = wk * 0.64; // distanza tra le nocche
+    // scala e posizione della mano: nocche centrate sotto le dita 2-5, appena sotto la tastiera
+    const s = (wk * 0.98) / KN_GAP;
+    const sx = dir * s;
     const cx = (xs[2] + xs[3] + xs[4] + xs[5]) / 4;
-    const K = H + Z * 0.48; // linea delle nocche
-    const kx = [], ky = [];
-    for (let f = 2; f <= 5; f++) {
-      kx[f] = cx + dir * (f - 3.5) * kn;
-      ky[f] = K - KNUCKLE_FWD[f] * kn;
-    }
-    // attacco del pollice: in basso, sul lato esterno del dorso
-    kx[1] = cx - dir * 2.05 * kn;
-    ky[1] = K + Math.max(Z * 0.55, kn * 0.9);
+    const K = H + Z * 0.04;
+    const tx = cx - sx * KN_X;
+    const ty = K - s * KN_Y;
+    hd.el.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${sx.toFixed(4)}, ${s.toFixed(4)})`;
 
     for (let f = 1; f <= 5; f++) {
       const el = hd.fingers[f];
       const thumb = f === 1;
-      const w = wk * WID[f];
       const n = down.get(f);
       const black = n ? this.kb.isBlackKey(n.midi) : false;
+      // punta del dito (estremità) sullo schermo
       let tip;
-      if (n) tip = black ? H * (thumb ? 0.46 : 0.4) : H * (thumb ? 0.8 : 0.72);
-      else tip = H * (thumb ? 0.88 : 0.81); // dito sollevato, raccolto verso il palmo
-      // il dito ruota attorno al polpastrello per raggiungere la sua nocca
-      const ox = xs[f], oy = tip + w / 2;
-      const dx = kx[f] - ox, dy = ky[f] - oy;
-      const L = Math.max(w, Math.hypot(dx, dy));
-      const ang = Math.atan2(-dx, dy);
-      el.style.setProperty('--w', `${w}px`);
-      el.style.left = `${ox - w / 2}px`;
-      el.style.top = `${tip}px`;
-      el.style.width = `${w}px`;
-      el.style.height = `${L + w * (thumb ? 0.4 : 0.9)}px`;
-      el.style.transform = `rotate(${ang}rad)`;
+      if (thumb) {
+        // il pollice parte dal fondo del palmo: suona la parte bassa del tasto
+        tip = n ? (black ? H * 0.4 : H * 0.74) : H * 0.82;
+      } else {
+        // le altre dita mantengono le proporzioni dell'illustrazione: la punta cade dove
+        // arriva il dito appena curvo, quindi le dita lunghe suonano più in alto sul tasto
+        const bxs = tx + sx * FING[f].base[0], bys = ty + s * FING[f].base[1];
+        const reach = geo[f].L * s * (n ? NAT_K : NAT_K - 0.1);
+        const dx = xs[f] - bxs;
+        tip = bys - Math.sqrt(Math.max(0, reach * reach - dx * dx));
+        const [lo, hi] = n ? (black ? [0.07, 0.55] : [0.08, 0.9]) : [0.2, 0.86];
+        tip = Math.max(H * lo, Math.min(H * hi, tip));
+      }
+      // nelle coordinate dell'immagine
+      const nx = (xs[f] - tx) / sx;
+      const ny = (tip - ty) / s;
+      const [bx, by] = FING[f].base;
+      const vx = nx - bx, vy = ny - by;
+      const k = Math.max(0.3, Math.min(thumb ? 1.5 : 1.2, Math.hypot(vx, vy) / geo[f].L));
+      const a1 = heading(vx, vy);
+      el.style.transform = `rotate(${a1.toFixed(2)}deg) scaleY(${k.toFixed(3)}) rotate(${(-geo[f].head).toFixed(2)}deg)`;
       el.classList.toggle('down', !!n);
       if (n && fresh && !n.held) {
         el.classList.remove('tap');
@@ -184,34 +242,8 @@ export class Hands {
       const num = hd.nums[f];
       num.classList.toggle('on', !!n);
       num.classList.toggle('acc', this.lastAcc[h]);
-      num.style.left = `${ox}px`;
-      num.style.top = `${tip - 4}px`;
+      num.style.left = `${xs[f]}px`;
+      num.style.top = `${Math.max(23, tip - 4)}px`; // sempre dentro la tastiera
     }
-
-    // dorso della mano
-    const left = Math.min(kx[2], kx[5]) - kn * 0.62;
-    const right = Math.max(kx[2], kx[5]) + kn * 0.62;
-    const top = Math.min(ky[2], ky[3], ky[4], ky[5]) - kn * 0.42;
-    const pw = right - left;
-    hd.palm.style.left = `${left}px`;
-    hd.palm.style.width = `${pw}px`;
-    hd.palm.style.top = `${top}px`;
-    hd.palm.style.height = `${H + Z - top + 80}px`;
-    hd.palm.style.setProperty('--kn', `${kn}px`);
-    for (let f = 2; f <= 5; f++) {
-      const k = hd.knuckles[f];
-      k.style.left = `${kx[f] - left - kn * 0.38}px`;
-      k.style.top = `${ky[f] - top - kn * 0.2}px`;
-      k.style.width = `${kn * 0.76}px`;
-      k.style.height = `${kn * 0.5}px`;
-    }
-    // eminenza tenar: raccorda il pollice al dorso
-    const tw = kn * 1.25;
-    const tx = dir === 1 ? left - tw * 0.3 : right - tw * 0.7;
-    hd.thenar.style.left = `${tx}px`;
-    hd.thenar.style.width = `${tw}px`;
-    hd.thenar.style.top = `${K + kn * 0.25}px`;
-    hd.thenar.style.height = `${kn * 2.4}px`;
-    hd.thenar.style.transform = `rotate(${-dir * 24}deg)`;
   }
 }
