@@ -71,7 +71,8 @@ export class Piano3D {
     const sc = new THREE.Scene();
     sc.background = new THREE.Color('#0c0d10');
     this.scene = sc;
-    this.camera = new THREE.PerspectiveCamera(24, 2, 0.02, 10);
+    // angolo stretto e telecamera lontana: quasi una vista frontale, i tasti neri ai lati non coprono i bianchi
+    this.camera = new THREE.PerspectiveCamera(8, 2, 0.1, 30);
 
     sc.add(new THREE.HemisphereLight(0xfff4ea, 0x202028, 1.1));
     const key = new THREE.DirectionalLight(0xfff1e0, 2.4);
