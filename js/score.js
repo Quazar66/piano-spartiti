@@ -60,7 +60,8 @@ export function extractSteps(osmd, chordEvents = null) {
         notes.push({ midi, name: pitchName(n.Pitch, midi), staffId, hand: null, dur, tieCont, finger: null, gnote: gmap.get(n) || null, grace: !!ve.IsGrace });
       }
     }
-    steps.push({ ts, notes, ci: steps.length });
+    const mi = typeof it.CurrentMeasureIndex === 'number' ? it.CurrentMeasureIndex : null;
+    steps.push({ ts, notes, ci: steps.length, m: mi });
     cursor.next();
   }
   cursor.reset();
@@ -76,6 +77,25 @@ export function extractSteps(osmd, chordEvents = null) {
   let chordCount = 0;
   if (chordEvents && chordEvents.length) chordCount = addChords(osmd, steps, chordEvents);
 
+  // battuta di ogni step (anche di quelli aggiunti per le sigle)
+  steps.forEach((s) => { if (s.m == null) s.m = measureIndexAt(osmd, s.ts); });
+  computeDt(steps);
+  return finish(steps, ordered, chordCount);
+}
+
+/** Battuta che contiene l'istante ts (in semibrevi). */
+export function measureIndexAt(osmd, ts) {
+  const ms = osmd.Sheet?.SourceMeasures || [];
+  let lo = 0, hi = ms.length - 1, ans = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ms[mid].AbsoluteTimestamp.RealValue <= ts + 1e-6) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return ans;
+}
+
+/** Durata di ogni step fino al successivo. */
+export function computeDt(steps) {
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     const next = steps[i + 1];
@@ -83,6 +103,9 @@ export function extractSteps(osmd, chordEvents = null) {
     s.dt = next ? Math.max(0, next.ts - s.ts) : maxDur;
     if (!next) s.dt = maxDur;
   }
+}
+
+function finish(steps, ordered, chordCount) {
 
   // Diteggiatura per ogni mano
   for (const hand of ['R', 'L']) {

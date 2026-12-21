@@ -28,6 +28,7 @@
         <input type="file" id="fileInput" accept=".xml,.musicxml,.mxl,.pdf,application/pdf,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,text/xml" hidden>
       </label>
       <button class="btn" id="btnExample" title="Carica l'esempio Inno alla gioia">🎼 <span class="t">Esempio</span></button>
+      <button class="btn" id="btnLib" title="I tuoi brani: spartiti aperti, sezioni e risultati">📚 <span class="t">Libreria</span></button>
       <button class="btn" id="btnHands" title="Scegli le mani" disabled>✋ <span class="t">Mani</span></button>
       <div class="seg" role="tablist">
         <button class="on" data-mode="listen" role="tab">🎧 <span class="t">Ascolto</span></button>
@@ -49,6 +50,10 @@
           <input type="file" id="fileInput2" accept=".xml,.musicxml,.mxl,.pdf,application/pdf" hidden>
         </label>
         <button class="btn big" id="btnExample2">🎼 Inno alla gioia</button>
+      </div>
+      <div id="recent" hidden>
+        <h2>📚 Brani recenti</h2>
+        <div class="lib-list" id="recentList"></div>
       </div>
       <ul class="tips">
         <li>🎧 <b>Ascolto</b>: l'app suona lo spartito nota per nota e mostra le mani del pianista con la diteggiatura.</li>
@@ -80,7 +85,9 @@
       <button class="btn icon" id="btnNext" title="Avanti">⏩</button>
     </div>
     <button class="btn small section" id="btnSection" title="Scegli una porzione dello spartito su cui esercitarti">🔁 <span class="t">Sezione</span></button>
+    <button class="btn small" id="btnProg" hidden title="Velocità progressiva: accelera del 5% a ogni giro riuscito della sezione, fino al 100%">📈 <span class="t">Progressiva</span></button>
     <button class="btn small" id="btnLoop" title="Ripetizione automatica">🔂 <span class="t">Ripeti</span></button>
+    <button class="btn small" id="btnMetro" title="Metronomo durante l'ascolto, con una battuta di attacco">🥁 <span class="t">Metronomo</span></button>
     <label class="speed">
       <span>Velocità</span>
       <input type="range" id="speed" min="5" max="200" step="5" value="100">
@@ -92,6 +99,7 @@
       <span>🎯 <b id="statPct">–</b></span>
     </div>
     <div class="right">
+      <button class="btn small" id="btnRepeats" hidden>↩️ <span class="t">Ritornelli</span></button>
       <button class="btn small" id="btnChords" hidden title="Suona gli accordi indicati dalle sigle (es. Am7, Sol7) con la mano sinistra">🎸 <span class="t">Accordi</span></button>
       <button class="btn small" id="btnFing" title="Mostra/nascondi diteggiatura">🖐 <span class="t">Dita</span></button>
       <button class="btn small" id="btn3D" title="Tastiera e mani in 3D (spegni per la tastiera 2D)">🧊 <span class="t">3D</span></button>
@@ -166,6 +174,15 @@
       <p class="muted">Il riconoscimento automatico non è mai perfetto: controlla le note prima di studiare.
         Molti spartiti si trovano già in MusicXML su musescore.com e IMSLP.</p>
       <menu><button class="btn" value="ok">Chiudi</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="libDialog">
+    <form method="dialog">
+      <h2>📚 I tuoi brani</h2>
+      <p class="hint">Gli spartiti che apri restano qui, salvati in questo browser, con la sezione, la velocità e i risultati degli esercizi.</p>
+      <div class="lib-list" id="libList"></div>
+      <menu><button class="btn" value="close">Chiudi</button></menu>
     </form>
   </dialog>
 

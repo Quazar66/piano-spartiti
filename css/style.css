@@ -331,3 +331,15 @@ body.picking #scoreWrap { box-shadow: inset 0 0 0 3px #e2780a; }
 #btnSection.on { background: #e3f7ea; border-color: #27ae60; color: #1d7a45; }
 #btnSection.picking { background: #fff1e2; border-color: #e2780a; }
 .sec-menu { flex-wrap: wrap; }
+
+/* ---------- libreria dei brani ---------- */
+#libDialog { width: min(640px, 94vw); }
+.lib-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; max-height: 60vh; overflow-y: auto; }
+.lib-item { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid #d8dde6; border-radius: 10px; background: #fff; text-align: left; }
+.lib-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lib-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-main small { color: #555; font-size: 12px; line-height: 1.35; }
+.lib-trend { font-size: 13px; letter-spacing: 1px; color: #27ae60; }
+#recent { margin: 18px auto 0; max-width: 560px; }
+#recent h2 { font-size: 1.05rem; margin: 0 0 4px; }
+#btnMetro.on, #btnProg.on, #btnRepeats.on { background: #dfeaff; border-color: var(--accent); }

@@ -1,6 +1,8 @@
 // Piano Spartiti — logica principale
-import { extractSteps, getBpm, colorGNote } from './score.js';
-import { initAudio, playNotes, onAudioStatus, recentlyPlayed, stopAll } from './audio.js';
+import { extractSteps, getBpm, colorGNote, computeDt } from './score.js';
+import { readRepeatMarks, hasRepeats, playOrder, expandSteps } from './repeats.js';
+import { libGet, libPut, libAll, libDelete, pieceId } from './library.js';
+import { initAudio, playNotes, onAudioStatus, recentlyPlayed, stopAll, metroClick, stopClicks } from './audio.js';
 import { Keyboard } from './keyboard.js';
 import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
@@ -38,6 +40,12 @@ const S = {
   picking: null, // selezione in corso: { from? }
   loops: 0, // giri completati della sezione in ascolto
   loop: localStorage.getItem('loop') === '1', // ripetizione automatica in ascolto
+  repMarks: null, // ritornelli e salti letti dal MusicXML
+  hasRep: false,
+  repeats: localStorage.getItem('repeats') !== '0', // segui ritornelli, D.C., D.S.
+  metro: localStorage.getItem('metro') === '1', // metronomo in ascolto
+  prog: localStorage.getItem('prog') === '1', // velocità progressiva sulla sezione
+  pieceId: null, // brano nella libreria
 };
 const pdfView = new PdfView($('#pdfView'));
 
@@ -165,6 +173,7 @@ function ensureOsmd() {
 
 async function loadScore(content, label) {
   stopPlay();
+  S.pieceId = null; // finché il brano non è registrato nella libreria
   $('#loading').hidden = false;
   try {
     const osmd = ensureOsmd();
@@ -175,6 +184,7 @@ async function loadScore(content, label) {
     S.chordEvents = await extractChordEvents(content);
     // sigle non gestite da OSMD: vanno tolte prima di aprire lo spartito
     const xml = await readScoreXml(content);
+    S.repMarks = xml ? readRepeatMarks(xml) : null;
     const clean = xml && stripBadHarmony(xml);
     try {
       await osmd.load(clean || content);
@@ -207,6 +217,7 @@ async function loadScore(content, label) {
     $('#btnHands').disabled = S.staffCount < 2;
     kb.layout();
     if (!S.steps.length) throw new Error('Nessuna nota trovata nello spartito.');
+    await libOpened(content, label, title);
     if (S.staffCount >= 2) {
       openHandDialog();
     } else {
@@ -224,7 +235,15 @@ async function loadScore(content, label) {
 
 /** Ricava gli step dallo spartito renderizzato (anche dopo un nuovo render). */
 function rebuild() {
-  const { steps, staffCount } = extractSteps(S.osmd, chordsActive() ? S.chordEvents : null);
+  let { steps, staffCount } = extractSteps(S.osmd, chordsActive() ? S.chordEvents : null);
+  // ritornelli, finali di 1ª/2ª volta, D.C., D.S.: gli step seguono l'ordine di esecuzione
+  const nMeas = S.osmd.Sheet.SourceMeasures.length;
+  S.hasRep = hasRepeats(S.repMarks) && S.repMarks.length === nMeas;
+  if (S.hasRep && S.repeats) {
+    steps = expandSteps(steps, playOrder(S.repMarks), mStart, mLenReal);
+    computeDt(steps);
+  } else steps.forEach((st) => { st.mt = mStart(st.m); st.pass = 1; });
+  syncRepeatsBtn();
   S.steps = steps;
   S.staffCount = staffCount;
   syncChords();
@@ -258,6 +277,7 @@ function readFile(file) {
 // ---------- PDF (sola lettura) ----------
 async function loadPdf(data, label) {
   stopPlay();
+  S.pieceId = null;
   clearTimeout(S.timer);
   S.waiting = null;
   $('#loading').hidden = false;
@@ -359,7 +379,11 @@ $('#btnHands').addEventListener('click', () => { stopPlay(); openHandDialog(); }
 function afterHandsChosen() {
   const lbl = { both: 'Entrambe le mani', R: 'Mano destra', L: 'Mano sinistra' }[S.hands];
   const acc = S.hands !== 'both' && S.accomp ? ' + accompagnamento' : '';
-  if (S.staffCount >= 2) toast(`✋ ${lbl}${acc}`);
+  const back = S.libMsg ? `📚 Ripreso: ${S.libMsg}` : '';
+  S.libMsg = '';
+  if (S.staffCount >= 2) toast(`✋ ${lbl}${acc}` + (back ? ' · ' + back : ''), back ? 4500 : undefined);
+  else if (back) toast(back, 4500);
+  libSaveSoon();
   if (S.mode === 'practice') startPractice();
   else showStep(S.idx);
 }
@@ -544,20 +568,39 @@ function play() {
   S.loops = 0;
   S.playing = true;
   updatePlayBtn();
-  tick(S.idx);
+  if (S.metro) countIn(S.idx);
+  else tick(S.idx);
+}
+/** Battuta di attacco del metronomo prima di partire. */
+function countIn(i) {
+  const st = S.steps[i];
+  const beat = beatLen(st.m);
+  const n = Math.max(2, Math.min(12, Math.round(nominalLen(st.m) / beat)));
+  const sec = beat * wholeSec();
+  for (let k = 0; k < n; k++) {
+    metroClick(k * sec, k === 0);
+    setTimeout(() => { if (S.playing) toast(`🥁 ${k + 1}`, Math.max(300, sec * 900)); }, k * sec * 1000);
+  }
+  S.timer = setTimeout(() => tick(i), n * sec * 1000);
 }
 function tick(i) {
   if (!S.playing) return;
   showStep(i);
   const st = S.steps[i];
   soundStep(st);
+  if (S.metro) scheduleClicks(st);
   S.timer = setTimeout(() => {
     const { a, b } = range();
     if (i >= b) {
       if (S.loop) {
         // ripetizione automatica: si ricomincia dall'inizio (della sezione o del brano)
         S.loops++;
-        toast(`🔂 ${S.sel ? 'Battute ' + selLabel() : 'Brano'} · giro ${S.loops + 1}`, 1500);
+        let extra = '';
+        if (S.prog && S.sel) {
+          const sp = Math.round(S.speed * 100);
+          if (sp < 100) { setSpeed(Math.min(100, sp + 5)); extra = ` · 📈 velocità ${Math.round(S.speed * 100)}%`; }
+        }
+        toast(`🔂 ${S.sel ? 'Battute ' + selLabel() : 'Brano'} · giro ${S.loops + 1}${extra}`, 1800);
         tick(a);
         return;
       }
@@ -572,6 +615,7 @@ function tick(i) {
 function stopPlay() {
   S.playing = false;
   clearTimeout(S.timer);
+  stopClicks();
   updatePlayBtn();
 }
 function updatePlayBtn() {
@@ -638,6 +682,7 @@ function finishPractice() {
   const tot = S.stats.ok + S.stats.bad;
   const pct = tot ? Math.round((S.stats.ok / tot) * 100) : 0;
   const msg = pct >= 95 ? 'Perfetto! 🌟' : pct >= 80 ? 'Molto bene! 👏' : pct >= 60 ? 'Buon lavoro, continua così! 💪' : 'Riprova con calma, magari a velocità ridotta. 🐢';
+  if (tot) libHistory({ sec: null, pct, ok: S.stats.ok, tot });
   $('#doneText').innerHTML = `Note e accordi giusti: <b>${S.stats.ok}</b> su <b>${tot}</b><br>Precisione: <b>${pct}%</b><br>${msg}`;
   $('#doneDialog').showModal();
 }
@@ -805,7 +850,15 @@ function step(dir) {
 $('#speed').addEventListener('input', (e) => {
   S.speed = e.target.value / 100;
   $('#speedOut').textContent = e.target.value + '%';
+  libSaveSoon();
 });
+function setSpeed(pct) {
+  pct = Math.max(5, Math.min(200, Math.round(pct)));
+  $('#speed').value = pct;
+  S.speed = pct / 100;
+  $('#speedOut').textContent = pct + '%';
+  libSaveSoon();
+}
 // ---------- sezione da ripetere ----------
 /** Inizio e durata (in semibrevi) di una battuta. */
 function mStart(m) { return S.osmd.Sheet.SourceMeasures[m]?.AbsoluteTimestamp.RealValue ?? 0; }
@@ -827,12 +880,12 @@ function selLabel() {
 function range() {
   const n = S.steps.length;
   if (!S.sel || !n) return { a: 0, b: Math.max(0, n - 1) };
-  const t0 = mStart(S.sel.from) - 1e-6;
-  const t1 = mEnd(S.sel.to) - 1e-6;
-  let a = S.steps.findIndex((s) => s.ts >= t0);
+  const inSel = (s) => s.m >= S.sel.from && s.m <= S.sel.to;
+  let a = S.steps.findIndex(inSel);
   if (a < 0) a = n - 1;
   let b = a;
-  while (b + 1 < n && S.steps[b + 1].ts < t1) b++;
+  // con i ritornelli la sezione comprende anche le ripetizioni scritte al suo interno
+  while (b + 1 < n && inSel(S.steps[b + 1])) b++;
   return { a, b };
 }
 
@@ -910,6 +963,8 @@ function syncSectionBtn() {
   b.querySelector('.t').textContent = S.sel ? `Batt. ${selLabel()} ✕` : S.picking ? 'Annulla' : 'Sezione';
   b.title = S.sel ? 'Togli la sezione e torna al brano intero' : 'Scegli una porzione dello spartito su cui esercitarti';
   document.body.classList.toggle('picking', !!S.picking);
+  $('#btnProg').hidden = !S.sel;
+  $('#btnProg').classList.toggle('on', S.prog);
 }
 
 function setSection(sel) {
@@ -918,6 +973,7 @@ function setSection(sel) {
   S.loops = 0;
   drawSel();
   if (!S.loaded) return;
+  libSaveSoon();
   stopPlay();
   clearTimeout(S.timer);
   S.waiting = null;
@@ -975,7 +1031,16 @@ function sectionDone() {
   const pct = tot ? Math.round((S.stats.ok / tot) * 100) : 0;
   const msg = pct >= 95 ? 'Perfetto! Puoi andare avanti. 🌟' : pct >= 80 ? 'Molto bene! 👏' : 'Ripetila ancora qualche volta, magari più lentamente. 🐢';
   const last = S.osmd.Sheet.SourceMeasures.length - 1;
-  $('#sectionText').innerHTML = `Battute <b>${selLabel()}</b><br>Note e accordi giusti: <b>${S.stats.ok}</b> su <b>${tot}</b> · Precisione: <b>${pct}%</b><br>${msg}`;
+  if (tot) libHistory({ sec: selLabel(), pct, ok: S.stats.ok, tot });
+  // velocità progressiva: se la sezione è venuta bene si accelera un po'
+  let prog = '';
+  if (S.prog) {
+    const sp = Math.round(S.speed * 100);
+    if (pct >= 90 && sp < 100) { setSpeed(Math.min(100, sp + 5)); prog = `<br>📈 Velocità portata al <b>${Math.round(S.speed * 100)}%</b>`; }
+    else if (pct >= 90) prog = '<br>📈 Sei già alla velocità piena (100%).';
+    else prog = `<br>📈 Velocità invariata (${sp}%): serve almeno il 90% per accelerare.`;
+  }
+  $('#sectionText').innerHTML = `Battute <b>${selLabel()}</b><br>Note e accordi giusti: <b>${S.stats.ok}</b> su <b>${tot}</b> · Precisione: <b>${pct}%</b><br>${msg}${prog}`;
   $('#btnSecNext').hidden = S.sel.to >= last;
   $('#btnSecGo').hidden = S.sel.to >= last;
   $('#sectionDialog').showModal();
@@ -993,10 +1058,198 @@ $('#sectionDialog').addEventListener('close', () => {
     const { b } = range();
     S.sel = null;
     drawSel();
+    libSaveSoon();
     enterStep(b + 1);
     toast('▶ Si prosegue con il resto del brano');
   }
 });
+
+// ---------- ritornelli ----------
+function syncRepeatsBtn() {
+  const b = $('#btnRepeats');
+  b.hidden = !S.hasRep;
+  b.classList.toggle('on', S.repeats);
+  b.title = S.repeats
+    ? 'Ritornelli, finali di 1ª/2ª volta, D.C. e D.S. seguiti come scritti. Tocca per leggere lo spartito di fila'
+    : 'Lo spartito si legge di fila, senza ripetizioni. Tocca per seguire ritornelli e salti';
+}
+$('#btnRepeats').addEventListener('click', () => {
+  S.repeats = !S.repeats;
+  localStorage.setItem('repeats', S.repeats ? '1' : '0');
+  stopPlay();
+  clearTimeout(S.timer);
+  S.waiting = null;
+  S.results.clear();
+  rebuild();
+  if (S.mode === 'practice') startPractice();
+  else showStep(range().a);
+  toast(S.repeats ? '↩️ Ritornelli e salti (D.C., D.S.) seguiti come scritti' : '➡️ Spartito letto di fila, senza ripetizioni', 3000);
+});
+
+// ---------- metronomo ----------
+function mLenReal(m) {
+  const ms = S.osmd.Sheet.SourceMeasures;
+  return m + 1 < ms.length ? ms[m + 1].AbsoluteTimestamp.RealValue - ms[m].AbsoluteTimestamp.RealValue : ms[m].Duration.RealValue;
+}
+function timeSig(m) {
+  const t = S.osmd.Sheet.SourceMeasures[m]?.ActiveTimeSignature;
+  return { num: t?.Numerator || 4, den: t?.Denominator || 4 };
+}
+function nominalLen(m) { const { num, den } = timeSig(m); return num / den; }
+/** Durata del battito: la semiminima in 4/4, la semiminima puntata in 6/8, 9/8, 12/8. */
+function beatLen(m) { const { num, den } = timeSig(m); return den >= 8 && num % 3 === 0 && num > 3 ? 3 / den : 1 / den; }
+/** Programma i clic che cadono durante lo step (accento sul primo tempo della battuta). */
+function scheduleClicks(st) {
+  const len = mLenReal(st.m), beat = beatLen(st.m), nom = nominalLen(st.m);
+  const pickup = len < nom - 1e-6; // battuta in levare: i battiti si contano dalla fine
+  const off = pickup ? ((len % beat) + beat) % beat : 0;
+  const t0 = st.ts, t1 = st.ts + st.dt;
+  let b = st.mt + off;
+  if (b < t0 - 1e-6) b += Math.ceil((t0 - 1e-6 - b) / beat) * beat;
+  for (let n = 0; b < t1 - 1e-6 && n < 64; b += beat, n++) {
+    const rel = (b - st.mt) / len;
+    const accent = !pickup && Math.abs(rel - Math.round(rel)) < 1e-4;
+    metroClick((b - t0) * wholeSec(), accent);
+  }
+}
+function syncMetroBtn() { $('#btnMetro').classList.toggle('on', S.metro); }
+$('#btnMetro').addEventListener('click', () => {
+  S.metro = !S.metro;
+  localStorage.setItem('metro', S.metro ? '1' : '0');
+  syncMetroBtn();
+  if (!S.metro) stopClicks();
+  toast(S.metro ? '🥁 Metronomo attivo in Ascolto: prima di partire conta una battuta' : '🥁 Metronomo spento', 3000);
+});
+syncMetroBtn();
+
+// ---------- velocità progressiva ----------
+$('#btnProg').addEventListener('click', () => {
+  S.prog = !S.prog;
+  localStorage.setItem('prog', S.prog ? '1' : '0');
+  $('#btnProg').classList.toggle('on', S.prog);
+  toast(S.prog
+    ? '📈 Velocità progressiva: +5% a ogni giro della sezione (Ascolto con 🔂) o quando la sezione in Esercizio viene almeno al 90%, fino al 100%'
+    : '📈 Velocità progressiva spenta', 5000);
+});
+
+// ---------- libreria dei brani ----------
+async function libOpened(content, label, title) {
+  try {
+    const id = pieceId(content);
+    const rec = (await libGet(id)) || { id, added: Date.now(), history: [] };
+    rec.title = title;
+    rec.name = label || title;
+    rec.content = content;
+    rec.opened = Date.now();
+    S.pieceId = id;
+    // si riprende da dove si era rimasti
+    const got = [];
+    if (rec.speed && rec.speed !== Math.round(S.speed * 100)) { setSpeed(rec.speed); got.push(`velocità ${rec.speed}%`); }
+    const nM = S.osmd.Sheet.SourceMeasures.length;
+    if (rec.sel && rec.sel.from >= 0 && rec.sel.to < nM && rec.sel.from <= rec.sel.to) {
+      S.sel = { from: rec.sel.from, to: rec.sel.to };
+      drawSel();
+      got.push(`battute ${selLabel()}`);
+    }
+    if (rec.hands && S.staffCount >= 2) { S.hands = rec.hands; S.accomp = rec.accomp !== false; }
+    await libPut(rec);
+    S.libMsg = got.join(', '); // mostrato dopo la scelta delle mani
+    renderRecent();
+  } catch (e) {
+    console.warn('Libreria non disponibile:', e);
+  }
+}
+let libT = null;
+function libSaveSoon() {
+  clearTimeout(libT);
+  const id = S.pieceId;
+  if (!id) return;
+  libT = setTimeout(async () => {
+    try {
+      const rec = await libGet(id);
+      if (!rec || id !== S.pieceId) return;
+      rec.speed = Math.round(S.speed * 100);
+      rec.sel = S.sel ? { from: S.sel.from, to: S.sel.to } : null;
+      rec.selLabel = S.sel ? selLabel() : null;
+      rec.hands = S.hands;
+      rec.accomp = S.accomp;
+      await libPut(rec);
+    } catch (e) { /* libreria non disponibile */ }
+  }, 700);
+}
+async function libHistory(entry) {
+  const id = S.pieceId;
+  if (!id) return;
+  try {
+    const rec = await libGet(id);
+    if (!rec) return;
+    rec.history = (rec.history || []).concat({ t: Date.now(), speed: Math.round(S.speed * 100), ...entry }).slice(-300);
+    await libPut(rec);
+  } catch (e) { /* libreria non disponibile */ }
+}
+const fmtDate = (t) => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+const BARS = '▁▂▃▄▅▆▇█';
+function libRow(r) {
+  const h = r.history || [];
+  const last = h[h.length - 1];
+  const meta = [`aperto il ${fmtDate(r.opened || r.added)}`];
+  if (last) meta.push(`ultimo esercizio <b>${last.pct}%</b>${last.sec ? ` (batt. ${esc(last.sec)})` : ''}`);
+  if (h.length) {
+    const best = Math.max(...h.map((x) => x.pct));
+    meta.push(`migliore ${best}% · ${h.length} ${h.length === 1 ? 'esercizio' : 'esercizi'}`);
+  }
+  if (r.selLabel) meta.push(`sezione ${esc(r.selLabel)}`);
+  if (r.speed) meta.push(`velocità ${r.speed}%`);
+  const trend = h.slice(-12).map((x) => BARS[Math.min(7, Math.floor(x.pct / 12.5))]).join('');
+  return `<div class="lib-item" data-id="${esc(r.id)}">
+    <div class="lib-main"><b>${esc(r.title || r.name || 'Spartito')}</b>
+      <small>${meta.join(' · ')}</small>
+      ${trend ? `<span class="lib-trend" title="Precisione degli ultimi esercizi">${trend}</span>` : ''}</div>
+    <button class="btn small primary" type="button" data-act="open">Apri</button>
+    <button class="btn small" type="button" data-act="del" title="Togli dalla libreria">🗑</button>
+  </div>`;
+}
+async function renderLib(el, limit) {
+  let list;
+  try { list = await libAll(); } catch (e) {
+    el.innerHTML = '<p class="hint">La libreria non è disponibile in questo browser (navigazione privata?).</p>';
+    return 0;
+  }
+  const shown = limit ? list.slice(0, limit) : list;
+  el.innerHTML = shown.length ? shown.map(libRow).join('')
+    : '<p class="hint">Nessun brano per ora: ogni spartito MusicXML che apri viene salvato qui in automatico, con sezione, velocità e risultati degli esercizi.</p>';
+  return list.length;
+}
+async function renderRecent() {
+  const n = await renderLib($('#recentList'), 5);
+  $('#recent').hidden = !n;
+}
+async function libAction(e) {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.closest('.lib-item')?.dataset.id;
+  if (!id) return;
+  if (btn.dataset.act === 'open') {
+    const rec = await libGet(id);
+    if (!rec) return;
+    if ($('#libDialog').open) $('#libDialog').close();
+    loadScore(rec.content, rec.name);
+  } else if (btn.dataset.act === 'del') {
+    const rec = await libGet(id);
+    if (!confirm(`Togliere "${rec?.title || 'questo brano'}" dalla libreria? Si perdono anche i risultati salvati.`)) return;
+    await libDelete(id);
+    if (id === S.pieceId) S.pieceId = null;
+    if ($('#libDialog').open) renderLib($('#libList'));
+    renderRecent();
+  }
+}
+$('#libList').addEventListener('click', libAction);
+$('#recentList').addEventListener('click', libAction);
+$('#btnLib').addEventListener('click', async () => {
+  await renderLib($('#libList'));
+  $('#libDialog').showModal();
+});
+renderRecent();
 
 // ---------- sigle degli accordi ----------
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }

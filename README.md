@@ -14,6 +14,15 @@ Solo HTML + JavaScript, nessuna compilazione.
   viene evidenziata in verde. In Ascolto, a fine sezione la riproduzione si ferma e torna all'inizio della sezione;
   con il pulsante 🔂 Ripeti (ripetizione automatica) riparte invece da capo in loop. Vale anche per il brano intero. In Esercizio, finita la sezione, l'app mostra la
   precisione e propone *Ripeti sezione*, *Sezione successiva* (stesso numero di battute) o *Prosegui il brano*.
+- **Ritornelli** (pulsante ↩️ Ritornelli, compare solo se lo spartito ne ha): segni di ritornello, finali di 1ª/2ª volta,
+  D.C., D.S., Fine e Coda vengono eseguiti nell'ordine giusto, sia in Ascolto sia in Esercizio. Se lo spartito non indica
+  il punto "To Coda", dopo il D.C./D.S. il brano prosegue fino in fondo. Disattivando il pulsante si legge lo spartito in modo lineare.
+- **Metronomo** (🥁): una battuta di attacco prima di partire e poi il clic su ogni tempo (accento sul primo), alla velocità scelta.
+- **Velocità progressiva** (📈, con una sezione selezionata): in Esercizio, se la sezione riesce con almeno il 90% di precisione
+  la velocità sale del 5%; in Ascolto con 🔂 Ripeti sale del 5% a ogni giro, fino al 100%.
+- **Libreria dei brani** (📚 Libreria, e "Brani recenti" nella schermata iniziale): ogni spartito aperto resta salvato
+  nel browser con velocità, sezione, scelta delle mani e storico degli esercizi (ultimo e miglior risultato, andamento).
+  Riaprendolo si riprende da dove si era rimasti.
   Toccando di nuovo il pulsante (✕) si torna al brano intero.
 - **Esercizio con accordi**: se in un accordo si sbaglia anche una sola nota, l'accordo va rifatto per intero
   (tutte le note), finché non è giusto.

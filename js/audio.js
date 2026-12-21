@@ -69,3 +69,34 @@ export function recentlyPlayed(midi, marginMs = 400) {
 export function stopAll() {
   try { (sampler || synth)?.releaseAll(); } catch (e) { /* niente */ }
 }
+
+// ---------- metronomo ----------
+const clicks = new Set();
+function rawCtx() {
+  if (!window.Tone) return null;
+  try { return Tone.getContext().rawContext; } catch (e) { return null; }
+}
+/** Clic del metronomo fra `delay` secondi (accent = primo tempo della battuta). */
+export function metroClick(delay = 0, accent = false) {
+  const ctx = rawCtx();
+  if (!ctx) return;
+  if (ctx.state !== 'running') { try { Tone.start(); } catch (e) { /* niente */ } }
+  const t = ctx.currentTime + Math.max(0, delay) + 0.005;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'square';
+  osc.frequency.value = accent ? 1760 : 1175;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(accent ? 0.32 : 0.2, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + 0.06);
+  clicks.add(osc);
+  osc.onended = () => clicks.delete(osc);
+}
+/** Annulla i clic già programmati (pausa). */
+export function stopClicks() {
+  for (const o of clicks) { try { o.stop(); } catch (e) { /* già fermo */ } }
+  clicks.clear();
+}
