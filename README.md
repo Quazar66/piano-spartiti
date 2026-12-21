@@ -22,6 +22,7 @@ Solo HTML + JavaScript, nessuna compilazione.
   dall'illustrazione `img/mano.webp` (la sinistra è la stessa immagine specchiata) e scomposte in dorso e dita.
   Il dito indicato dalla diteggiatura si appoggia sul tasto da suonare mantenendo le proporzioni: le dita lunghe
   arrivano più in alto sul tasto, pollice e mignolo restano più in basso; le altre dita restano in posizione naturale.
+  A ogni nuova pressione (anche quando la stessa nota si ripete) il dito scende brevemente e il tasto si abbassa.
 - **Vista 3D** (pulsante 🧊 3D, attiva di default): pianoforte tridimensionale con due mani 3D articolate
   che premono i tasti con la diteggiatura calcolata; la telecamera segue le mani. Se il dispositivo non supporta
   WebGL l'app torna automaticamente alla tastiera 2D. Si può toccare anche la tastiera 3D.

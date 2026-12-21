@@ -173,6 +173,11 @@ svg text.it-chord { fill: var(--L); font-style: italic; }
 .key.flash-bad { background: var(--bad) !important; }
 .key.flash-hit.white { background: #e4e4e4 !important; }
 .key.flash-hit.black { background: #666 !important; }
+.key.strike { animation: keyStrike var(--strike, 200ms) ease-out; transform-origin: 50% 0; }
+@keyframes keyStrike {
+  0% { transform: scaleY(.975); filter: brightness(.8); box-shadow: inset 0 7px 9px -5px rgba(0,0,0,.5); }
+  100% { transform: none; filter: none; }
+}
 .key.pulse { animation: keyPulse .42s ease-in-out 3; }
 @keyframes keyPulse { 50% { box-shadow: inset 0 0 0 4px #facc15, 0 0 12px #facc15; } }
 
@@ -195,6 +200,12 @@ svg text.it-chord { fill: var(--L); font-style: italic; }
   background: url('../img/mano.webp') 0 0 / 100% 100% no-repeat;
 }
 .hand .fing { transition: transform var(--ht) ease-out; }
+/* pressione: il dito scende sul tasto (si accorcia verso il palmo) e torna su */
+.hand .fing.tap { animation: fingerPress var(--tap, 200ms) ease-out; }
+@keyframes fingerPress {
+  0% { scale: 1 .87; filter: brightness(.92); }
+  100% { scale: 1 1; filter: none; }
+}
 /* numero del dito sul tasto */
 .hand-layer .num {
   position: absolute; z-index: 6; transform: translate(-50%, -100%) scale(.6); opacity: 0;
@@ -209,7 +220,7 @@ svg text.it-chord { fill: var(--L); font-style: italic; }
 .hand-layer.nonum .num { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .hand, .hand .fing, .hand-layer .num { transition: none; }
-  .key.pulse { animation: none; }
+  .key.pulse, .key.strike, .hand .fing.tap { animation: none; }
 }
 
 .legend { flex: 0 0 auto; display: flex; gap: 14px; justify-content: center; font-size: 12px; padding: 3px; background: #222; color: #ddd; }

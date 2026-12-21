@@ -103,6 +103,18 @@ export class Keyboard {
     if (finger) k.querySelector('.finger').textContent = finger;
   }
 
+  /** Pressione del tasto: breve abbassamento, visibile anche quando la nota si ripete. */
+  strike(midi, ms = 200) {
+    const k = this.keys.get(midi);
+    if (!k) return;
+    k.style.setProperty('--strike', `${ms}ms`);
+    k.classList.remove('strike');
+    void k.offsetWidth;
+    k.classList.add('strike');
+    clearTimeout(k._st);
+    k._st = setTimeout(() => k.classList.remove('strike'), ms + 30);
+  }
+
   /** Lampeggio di esito: 'ok' (verde) | 'bad' (rosso) | 'hit' (neutro) */
   flash(midi, kind) {
     const k = this.keys.get(midi);
