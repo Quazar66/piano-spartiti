@@ -79,6 +79,7 @@
       <button class="btn icon play" id="btnPlay" title="Suona / Pausa">▶</button>
       <button class="btn icon" id="btnNext" title="Avanti">⏩</button>
     </div>
+    <button class="btn small section" id="btnSection" title="Scegli una porzione dello spartito su cui esercitarti">🔁 <span class="t">Sezione</span></button>
     <label class="speed">
       <span>Velocità</span>
       <input type="range" id="speed" min="5" max="200" step="5" value="100">
@@ -164,6 +165,19 @@
       <p class="muted">Il riconoscimento automatico non è mai perfetto: controlla le note prima di studiare.
         Molti spartiti si trovano già in MusicXML su musescore.com e IMSLP.</p>
       <menu><button class="btn" value="ok">Chiudi</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="sectionDialog">
+    <form method="dialog">
+      <h2>🔁 Sezione completata</h2>
+      <p id="sectionText"></p>
+      <menu class="sec-menu">
+        <button class="btn" value="close">Chiudi</button>
+        <button class="btn primary" value="again">Ripeti sezione</button>
+        <button class="btn" value="next" id="btnSecNext">Sezione successiva ⏭</button>
+        <button class="btn" value="go" id="btnSecGo">Prosegui il brano ▶</button>
+      </menu>
     </form>
   </dialog>
 

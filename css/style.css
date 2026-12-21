@@ -334,3 +334,21 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; ma
 body.pdf-mode .transport, body.pdf-mode .speed, body.pdf-mode #stats, body.pdf-mode #btnHandView,
 body.pdf-mode #btnFing, body.pdf-mode #fingerPanel, body.pdf-mode .legend, body.pdf-mode .seg,
 body.pdf-mode #btnHands, body.pdf-mode #audioStatus { display: none !important; }
+
+/* ---------- sezione da ripetere ---------- */
+#score { position: relative; }
+#selLayer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.sel-m { position: absolute; background: rgba(46, 204, 113, .16); border-top: 2px solid #27ae60; border-bottom: 2px solid #27ae60; }
+.sel-m.first { border-left: 3px solid #27ae60; border-radius: 6px 0 0 6px; }
+.sel-m.last { border-right: 3px solid #27ae60; border-radius: 0 6px 6px 0; }
+.sel-m.picking { background: rgba(255, 176, 98, .22); border-color: #e2780a; }
+.sel-m[data-n]::before {
+  content: attr(data-n); position: absolute; left: -3px; top: -22px; white-space: nowrap;
+  font: 600 12px/1 system-ui, sans-serif; color: #fff; background: #27ae60; padding: 4px 7px; border-radius: 6px 6px 6px 0;
+}
+.sel-m.picking[data-n]::before { background: #e2780a; }
+body.picking #score { cursor: crosshair; }
+body.picking #scoreWrap { box-shadow: inset 0 0 0 3px #e2780a; }
+#btnSection.on { background: #e3f7ea; border-color: #27ae60; color: #1d7a45; }
+#btnSection.picking { background: #fff1e2; border-color: #e2780a; }
+.sec-menu { flex-wrap: wrap; }

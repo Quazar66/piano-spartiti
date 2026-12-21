@@ -34,6 +34,9 @@ const S = {
   lastWidth: window.innerWidth,
   inputLabel: '👆 Tocco',
   pdf: false, // true quando è aperto un PDF (sola lettura)
+  sel: null, // sezione da ripetere: { from, to } (indici di battuta)
+  picking: null, // selezione in corso: { from? }
+  loops: 0, // giri completati della sezione in ascolto
 };
 const pdfView = new PdfView($('#pdfView'));
 
@@ -190,6 +193,8 @@ async function loadScore(content, label) {
     S.results.clear();
     S.stats = { ok: 0, bad: 0 };
     S.idx = 0;
+    S.sel = null;
+    S.picking = null;
     rebuild();
     S.bpm = getBpm(osmd);
     const title = osmd.Sheet?.TitleString || label || 'Spartito';
@@ -226,6 +231,7 @@ function rebuild() {
   S.cursorIdx = 0;
   S.current = [];
   view.resetHands();
+  drawSel();
   const all = steps.flatMap((s) => s.notes.map((n) => n.midi));
   if (all.length) view.setRange(Math.min(...all), Math.max(...all));
   recolorResults();
@@ -530,7 +536,9 @@ function soundStep(st) {
 function play() {
   if (!S.loaded) return;
   initAudio();
-  if (S.idx >= S.steps.length - 1) S.idx = 0;
+  const { a, b } = range();
+  if (S.idx < a || S.idx >= b) S.idx = a;
+  S.loops = 0;
   S.playing = true;
   updatePlayBtn();
   tick(S.idx);
@@ -541,7 +549,15 @@ function tick(i) {
   const st = S.steps[i];
   soundStep(st);
   S.timer = setTimeout(() => {
-    if (i >= S.steps.length - 1) { stopPlay(); return; }
+    const { a, b } = range();
+    if (i >= b) {
+      if (!S.sel) { stopPlay(); return; }
+      // sezione: si ricomincia dall'inizio della sezione
+      S.loops++;
+      toast(`🔁 Battute ${selLabel()} · giro ${S.loops + 1}`, 1500);
+      tick(a);
+      return;
+    }
     tick(i + 1);
   }, st.dt * wholeSec() * 1000);
 }
@@ -565,14 +581,15 @@ function startPractice() {
   S.steps.forEach((_, i) => colorStep(i, () => null));
   S.current = [];
   updateStats();
-  enterStep(0);
+  enterStep(range().a);
 }
 
 function enterStep(i) {
   clearTimeout(S.timer);
   S.waiting = null;
-  if (i >= S.steps.length) { finishPractice(); return; }
-  if (i < 0) i = 0;
+  const { a, b } = range();
+  if (i > b) { if (S.sel) sectionDone(); else finishPractice(); return; }
+  if (i < a) i = a;
   showStep(i);
   const st = S.steps[i];
   const expected = st.notes.filter((n) => !n.tieCont && !n.grace && n.hand && practiced(n.hand));
@@ -751,16 +768,17 @@ $('#btnRestart').addEventListener('click', () => {
   if (S.mode === 'practice') { startPractice(); return; }
   const was = S.playing;
   stopPlay();
-  showStep(0);
+  showStep(range().a);
   if (was) play();
 });
 $('#btnPrev').addEventListener('click', () => step(-1));
 $('#btnNext').addEventListener('click', () => step(1));
 
 function nextWithNotes(from, dir) {
+  const { a, b } = range();
   let j = from + dir;
-  while (j >= 0 && j < S.steps.length && !S.steps[j].notes.some((n) => !n.tieCont && visible(n))) j += dir;
-  return Math.max(0, Math.min(S.steps.length - 1, j));
+  while (j >= a && j <= b && !S.steps[j].notes.some((n) => !n.tieCont && visible(n))) j += dir;
+  return Math.max(a, Math.min(b, j));
 }
 function step(dir) {
   if (!S.loaded) return;
@@ -776,6 +794,183 @@ $('#speed').addEventListener('input', (e) => {
   S.speed = e.target.value / 100;
   $('#speedOut').textContent = e.target.value + '%';
 });
+// ---------- sezione da ripetere ----------
+/** Inizio e durata (in semibrevi) di una battuta. */
+function mStart(m) { return S.osmd.Sheet.SourceMeasures[m]?.AbsoluteTimestamp.RealValue ?? 0; }
+function mEnd(m) {
+  const sm = S.osmd.Sheet.SourceMeasures[m];
+  return sm ? sm.AbsoluteTimestamp.RealValue + sm.Duration.RealValue : Infinity;
+}
+function mNum(m) {
+  const sm = S.osmd.Sheet.SourceMeasures[m];
+  return sm?.MeasureNumberXML ?? (sm ? sm.MeasureNumber + 1 : m + 1); // il numero stampato sullo spartito
+}
+function selLabel() {
+  if (!S.sel) return '';
+  const a = mNum(S.sel.from), b = mNum(S.sel.to);
+  return a === b ? `${a}` : `${a}–${b}`;
+}
+
+/** Primo e ultimo step dentro la sezione (tutto il brano se non c'è sezione). */
+function range() {
+  const n = S.steps.length;
+  if (!S.sel || !n) return { a: 0, b: Math.max(0, n - 1) };
+  const t0 = mStart(S.sel.from) - 1e-6;
+  const t1 = mEnd(S.sel.to) - 1e-6;
+  let a = S.steps.findIndex((s) => s.ts >= t0);
+  if (a < 0) a = n - 1;
+  let b = a;
+  while (b + 1 < n && S.steps[b + 1].ts < t1) b++;
+  return { a, b };
+}
+
+/** Rettangoli delle battute in pixel, relativi a #score. */
+function measureRects() {
+  const root = $('#score');
+  const svg = root.querySelector('svg');
+  const ml = S.osmd?.GraphicSheet?.MeasureList;
+  if (!svg || !ml) return [];
+  const sr = svg.getBoundingClientRect();
+  const rr = root.getBoundingClientRect();
+  // 1 unità OSMD = 10 unità del viewBox (lo zoom è già nel rapporto tra larghezza e viewBox)
+  const vbw = svg.viewBox?.baseVal?.width;
+  const u = vbw ? 10 * (sr.width / vbw) : 10 * S.osmd.zoom;
+  const ox = sr.left - rr.left, oy = sr.top - rr.top;
+  return ml.map((staves) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    (staves || []).forEach((gm) => {
+      const p = gm?.PositionAndShape;
+      if (!p) return;
+      const { x, y } = p.AbsolutePosition;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x + p.Size.width);
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y + 4); // il rigo è alto 4 spazi
+    });
+    if (!Number.isFinite(x0)) return null;
+    // margine sopra per sigle e diteggiatura, sotto per le note fuori rigo
+    return { left: ox + x0 * u, top: oy + (y0 - 3) * u, width: (x1 - x0) * u, height: (y1 - y0 + 5) * u };
+  });
+}
+
+function measureAt(clientX, clientY) {
+  const rr = $('#score').getBoundingClientRect();
+  const x = clientX - rr.left, y = clientY - rr.top;
+  let best = -1, bestD = Infinity;
+  measureRects().forEach((r, i) => {
+    if (!r) return;
+    const dx = x < r.left ? r.left - x : x > r.left + r.width ? x - r.left - r.width : 0;
+    const dy = y < r.top ? r.top - y : y > r.top + r.height ? y - r.top - r.height : 0;
+    const d = dx + dy * 3; // meglio la battuta del rigo giusto
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return bestD < 60 ? best : -1;
+}
+
+/** Disegna l'evidenziazione della sezione (o della prima battuta scelta). */
+function drawSel() {
+  const root = $('#score');
+  let layer = $('#selLayer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'selLayer';
+    root.appendChild(layer);
+  } else if (layer.parentNode !== root || layer !== root.lastElementChild) root.appendChild(layer);
+  const from = S.sel ? S.sel.from : S.picking?.from;
+  const to = S.sel ? S.sel.to : S.picking?.from;
+  layer.innerHTML = '';
+  syncSectionBtn();
+  if (from == null || !S.osmd) return;
+  const rects = measureRects();
+  for (let m = from; m <= to; m++) {
+    const r = rects[m];
+    if (!r) continue;
+    const d = document.createElement('div');
+    d.className = 'sel-m' + (m === from ? ' first' : '') + (m === to ? ' last' : '') + (S.sel ? '' : ' picking');
+    Object.assign(d.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    if (m === from) d.dataset.n = S.sel ? `🔁 ${selLabel()}` : `${mNum(m)}…`;
+    layer.appendChild(d);
+  }
+}
+
+function syncSectionBtn() {
+  const b = $('#btnSection');
+  b.classList.toggle('on', !!S.sel);
+  b.classList.toggle('picking', !!S.picking);
+  b.querySelector('.t').textContent = S.sel ? `Batt. ${selLabel()} ✕` : S.picking ? 'Annulla' : 'Sezione';
+  b.title = S.sel ? 'Togli la sezione e torna al brano intero' : 'Scegli una porzione dello spartito su cui esercitarti';
+  document.body.classList.toggle('picking', !!S.picking);
+}
+
+function setSection(sel) {
+  S.sel = sel;
+  S.picking = null;
+  S.loops = 0;
+  drawSel();
+  if (!S.loaded) return;
+  stopPlay();
+  clearTimeout(S.timer);
+  S.waiting = null;
+  if (S.mode === 'practice') startPractice();
+  else showStep(range().a);
+}
+
+$('#btnSection').addEventListener('click', () => {
+  if (!S.loaded) return;
+  if (S.sel) { setSection(null); toast('🔁 Sezione tolta: si torna al brano intero'); return; }
+  if (S.picking) { S.picking = null; drawSel(); toast('Selezione annullata'); return; }
+  stopPlay();
+  S.picking = {};
+  drawSel();
+  toast('👆 Tocca la PRIMA battuta della sezione sullo spartito', 4000);
+});
+
+$('#score').addEventListener('click', (e) => {
+  if (!S.picking || !S.loaded) return;
+  const m = measureAt(e.clientX, e.clientY);
+  if (m < 0) return;
+  e.preventDefault();
+  if (S.picking.from == null) {
+    S.picking.from = m;
+    drawSel();
+    toast(`Battuta ${mNum(m)} ✔ · ora tocca l'ULTIMA battuta (anche la stessa)`, 4000);
+    return;
+  }
+  const a = Math.min(S.picking.from, m), b = Math.max(S.picking.from, m);
+  setSection({ from: a, to: b });
+  toast(S.mode === 'practice'
+    ? `🔁 Esercizio sulle battute ${selLabel()}`
+    : `🔁 Battute ${selLabel()}: premi ▶ per ascoltarle in ripetizione`, 3500);
+});
+
+/** Fine della sezione in modalità Esercizio. */
+function sectionDone() {
+  S.waiting = null;
+  const tot = S.stats.ok + S.stats.bad;
+  const pct = tot ? Math.round((S.stats.ok / tot) * 100) : 0;
+  const msg = pct >= 95 ? 'Perfetto! Puoi andare avanti. 🌟' : pct >= 80 ? 'Molto bene! 👏' : 'Ripetila ancora qualche volta, magari più lentamente. 🐢';
+  const last = S.osmd.Sheet.SourceMeasures.length - 1;
+  $('#sectionText').innerHTML = `Battute <b>${selLabel()}</b><br>Note e accordi giusti: <b>${S.stats.ok}</b> su <b>${tot}</b> · Precisione: <b>${pct}%</b><br>${msg}`;
+  $('#btnSecNext').hidden = S.sel.to >= last;
+  $('#btnSecGo').hidden = S.sel.to >= last;
+  $('#sectionDialog').showModal();
+}
+$('#sectionDialog').addEventListener('close', () => {
+  const v = $('#sectionDialog').returnValue;
+  const last = S.osmd.Sheet.SourceMeasures.length - 1;
+  if (v === 'again') startPractice();
+  else if (v === 'next') {
+    const len = S.sel.to - S.sel.from + 1;
+    const from = Math.min(last, S.sel.to + 1);
+    setSection({ from, to: Math.min(last, from + len - 1) });
+    toast(`🔁 Battute ${selLabel()}`);
+  } else if (v === 'go') {
+    const { b } = range();
+    S.sel = null;
+    drawSel();
+    enterStep(b + 1);
+    toast('▶ Si prosegue con il resto del brano');
+  }
+});
+
 // ---------- sigle degli accordi ----------
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 /** Accordi suonati: scelta salvata, altrimenti attivi solo se lo spartito ha un solo pentagramma. */
