@@ -40,6 +40,7 @@ export class Piano3D {
     this.keys = new Map();
     this.hl = new Map();        // midi -> {hand, acc}
     this.flashes = new Map();   // midi -> {color, until}
+    this.strikes = new Map();   // midi -> {up, end}: attacco (tasto su, poi giù e lampo)
     this.pulses = new Map();    // midi -> until
     this.pressedBy = new Map(); // midi -> Set(motivi)
     this.view = { lo: 48, hi: 84 };
@@ -418,9 +419,16 @@ export class Piano3D {
         const black = isBlack(n.midi);
         const top = black ? BH : 0;
         g.set(xs[f], top + 0.0055, this.tipZ(f, black));
-        // nuovo attacco: il dito parte un po' più in alto e scende sul tasto
+        // nuovo attacco (anche sulla stessa nota): il dito si alza, poi ricade sul tasto,
+        // il tasto risale e si riabbassa con un breve lampo
         const t = H.targets[f];
-        if (fresh && !n.held && t) t.y = Math.max(t.y, top + 0.02);
+        if (fresh && !n.held) {
+          const now = performance.now();
+          const up = clamp((this.dur || 400) * 0.3, 55, 140);
+          H.fingers[f].strikeUntil = now + up;
+          this.strikes.set(n.midi, { up: now + up, end: now + up + 260 });
+          if (t) t.y = Math.max(t.y, top + 0.012);
+        }
       } else {
         g.set(xs[f], 0.019 + (H.goalPos.y - 0.054), TIPZ[f] - 0.004 + (H.goalPos.z - 0.016));
       }
@@ -465,7 +473,11 @@ export class Piano3D {
       const m = k.m;
       const s = this.pressedBy.get(m);
       const pressed = s && s.size > 0;
-      const goal = pressed ? (k.black ? 0.07 : 0.045) : 0;
+      const st = this.strikes.get(m);
+      if (st && st.end < pnow) this.strikes.delete(m);
+      const rising = st && st.up > pnow; // fase di attacco: il tasto è appena stato lasciato
+      const goal = pressed && !rising ? (k.black ? 0.07 : 0.045) : 0;
+      if (st && st.end > pnow) moving = true;
       const a = k.angle + (goal - k.angle) * (1 - Math.exp(-dt / 0.03));
       if (Math.abs(a - k.angle) > 1e-5) moving = true;
       k.angle = a;
@@ -484,7 +496,12 @@ export class Piano3D {
       } else {
         if (pu) this.pulses.delete(m);
         // il tasto suonato "si accende" un po' per distinguersi da quelli solo tenuti
-        if (pressed && hl && !hl.acc) k.mat.emissive.copy(col).multiplyScalar(k.black ? 0.35 : 0.22);
+        if (pressed && hl && !hl.acc) {
+          // lampo al contatto del dito, poi luce normale del tasto suonato
+          const flash = st && !rising ? Math.max(0, 1 - (pnow - st.up) / (st.end - st.up)) : 0;
+          k.mat.emissive.copy(col).multiplyScalar((k.black ? 0.35 : 0.22) + flash * (k.black ? 0.8 : 0.6));
+          if (flash > 0) k.mat.emissive.addScalar(flash * 0.25); // un po' di bianco al contatto
+        }
         else k.mat.emissive.setRGB(0, 0, 0);
       }
     }
@@ -517,11 +534,16 @@ export class Piano3D {
         const G = H.fingers[f].down ? H.goals[f] : H.goals[f].clone().add(H.adj);
         // traiettoria ad arco quando il dito cambia tasto
         const lift = Math.min(0.02, Math.abs(T.x - G.x) * 0.7);
-        const gy = G.y + lift;
+        // attacco: il dito resta sollevato per un istante, poi scende sul tasto
+        const striking = H.fingers[f].down && H.fingers[f].strikeUntil > pnow;
+        if (striking) moving = true;
+        // (vista dall'alto: oltre ad alzarsi il dito si ritrae verso il palmo, così si vede)
+        const gy = G.y + lift + (striking ? 0.022 : 0);
+        const gz = G.z + (striking ? 0.028 : 0);
         const ox = T.x, oy = T.y, oz = T.z;
         T.x += (G.x - T.x) * kF;
         T.y += (gy - T.y) * kF;
-        T.z += (G.z - T.z) * kF;
+        T.z += (gz - T.z) * kF;
         if (Math.abs(T.x - ox) + Math.abs(T.y - oy) + Math.abs(T.z - oz) > 1e-6) moving = true;
         this.solveFinger(H, f, T);
       }
@@ -691,6 +713,10 @@ export class Piano3D {
           }
           el.hidden = false;
           el.classList.toggle('acc', H.acc);
+          // il numero si ingrandisce per un istante a ogni attacco
+          const sk = this.strikes.get(F.midi), pn = performance.now();
+          const pop = sk && sk.end > pn ? Math.max(0, 1 - Math.abs(pn - sk.up) / 200) : 0;
+          el.style.transform = `translate(-50%, -100%) scale(${(1 + pop * 0.35).toFixed(3)})`;
           el.style.left = `${(p.x * 0.5 + 0.5) * w}px`;
           el.style.top = `${(-p.y * 0.5 + 0.5) * h}px`;
           used.add(id);
