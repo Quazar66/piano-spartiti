@@ -47,6 +47,10 @@ export function extractSteps(osmd, chordEvents = null) {
     const notes = [];
     for (const ve of it.CurrentVoiceEntries || []) {
       const staffId = ve.ParentSourceStaffEntry?.ParentStaff?.idInMusicSheet ?? 0;
+      // articolazioni: accento (0-5), staccato/staccatissimo/spiccato (6-8)
+      const arts = (ve.Articulations || []).map((a) => a?.articulationEnum);
+      const accent = arts.some((a) => a >= 0 && a <= 5);
+      const stacc = arts.some((a) => a >= 6 && a <= 8);
       for (const n of ve.Notes) {
         if (!n.Pitch || (n.isRest && n.isRest())) continue;
         staffIds.add(staffId);
@@ -57,7 +61,7 @@ export function extractSteps(osmd, chordEvents = null) {
           else if (n.NoteTie.Duration) dur = n.NoteTie.Duration.RealValue;
         }
         const midi = pitchToMidi(n.Pitch);
-        notes.push({ midi, name: pitchName(n.Pitch, midi), staffId, hand: null, dur, tieCont, finger: null, gnote: gmap.get(n) || null, grace: !!ve.IsGrace });
+        notes.push({ midi, name: pitchName(n.Pitch, midi), staffId, hand: null, dur, tieCont, finger: null, gnote: gmap.get(n) || null, grace: !!ve.IsGrace, accent, stacc });
       }
     }
     const mi = typeof it.CurrentMeasureIndex === 'number' ? it.CurrentMeasureIndex : null;

@@ -87,7 +87,8 @@
     <button class="btn small section" id="btnSection" title="Scegli una porzione dello spartito su cui esercitarti">🔁 <span class="t">Sezione</span></button>
     <button class="btn small" id="btnProg" hidden title="Velocità progressiva: accelera del 5% a ogni giro riuscito della sezione, fino al 100%">📈 <span class="t">Progressiva</span></button>
     <button class="btn small" id="btnLoop" title="Ripetizione automatica">🔂 <span class="t">Ripeti</span></button>
-    <button class="btn small" id="btnMetro" title="Metronomo durante l'ascolto, con una battuta di attacco">🥁 <span class="t">Metronomo</span></button>
+    <button class="btn small" id="btnMetro" title="Metronomo durante l'ascolto e l'esercizio a tempo, con una battuta di attacco">🥁 <span class="t">Metronomo</span></button>
+    <button class="btn small" id="btnTimed" hidden>⏱ <span class="t">A tempo</span></button>
     <label class="speed">
       <span>Velocità</span>
       <input type="range" id="speed" min="5" max="200" step="5" value="100">
@@ -96,6 +97,7 @@
     <div id="stats" class="stats" hidden>
       <span class="ok">✔ <b id="statOk">0</b></span>
       <span class="bad">✘ <b id="statBad">0</b></span>
+      <span class="late" id="statLateBox" hidden title="Fuori tempo">⏱ <b id="statLate">0</b></span>
       <span>🎯 <b id="statPct">–</b></span>
     </div>
     <div class="right">
@@ -104,6 +106,8 @@
       <button class="btn small" id="btnFing" title="Mostra/nascondi diteggiatura">🖐 <span class="t">Dita</span></button>
       <button class="btn small" id="btn3D" title="Tastiera e mani in 3D (spegni per la tastiera 2D)">🧊 <span class="t">3D</span></button>
       <button class="btn small" id="btnHandView" title="Mostra/nascondi le mani del pianista sulla tastiera">👐 <span class="t">Pianista</span></button>
+      <button class="btn small" id="btnSound" title="Volume delle due mani, trasposizione, dinamiche e pedale">🎚️ <span class="t">Suono</span></button>
+      <span class="expr-now" id="exprNow" hidden></span>
       <button class="btn small" id="btnZoomOut" title="Riduci spartito">A−</button>
       <button class="btn small" id="btnZoomIn" title="Ingrandisci spartito">A+</button>
       <span class="audio-status" id="audioStatus" title="Suono">🔇</span>
@@ -182,6 +186,33 @@
       <h2>📚 I tuoi brani</h2>
       <p class="hint">Gli spartiti che apri restano qui, salvati in questo browser, con la sezione, la velocità e i risultati degli esercizi.</p>
       <div class="lib-list" id="libList"></div>
+      <menu><button class="btn" value="close">Chiudi</button></menu>
+    </form>
+  </dialog>
+
+  <dialog id="soundDialog">
+    <form method="dialog">
+      <h2>🎚️ Suono e tonalità</h2>
+      <div class="snd-grid">
+        <label for="volR">👉 Mano destra</label>
+        <input type="range" id="volR" min="0" max="100" step="5" value="100">
+        <output id="volROut">100%</output>
+        <label for="volL">👈 Mano sinistra e accordi</label>
+        <input type="range" id="volL" min="0" max="100" step="5" value="100">
+        <output id="volLOut">100%</output>
+      </div>
+      <p class="hint">Abbassa l'altra mano per sentire meglio la parte che stai studiando (tutto a sinistra = muta).</p>
+      <div class="transp">
+        <span>🎼 Trasposizione</span>
+        <button type="button" class="btn small" id="trDown" title="Mezzo tono sotto">−</button>
+        <output id="trOut">0</output>
+        <button type="button" class="btn small" id="trUp" title="Mezzo tono sopra">+</button>
+        <button type="button" class="btn small" id="trReset">Originale</button>
+      </div>
+      <p class="hint" id="trHint"></p>
+      <label class="chk"><input type="checkbox" id="chkExpr" checked>
+        🎼 Nell'ascolto segui dinamiche (p, f, crescendo…), accenti, staccato e pedale dello spartito</label>
+      <p class="hint" id="exprHint"></p>
       <menu><button class="btn" value="close">Chiudi</button></menu>
     </form>
   </dialog>

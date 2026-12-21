@@ -23,6 +23,15 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Libreria dei brani** (📚 Libreria, e "Brani recenti" nella schermata iniziale): ogni spartito aperto resta salvato
   nel browser con velocità, sezione, scelta delle mani e storico degli esercizi (ultimo e miglior risultato, andamento).
   Riaprendolo si riprende da dove si era rimasti.
+- **Esercizio a tempo** (⏱ A tempo, in Esercizio): premi ▶, dopo una battuta di attacco lo spartito scorre alla velocità
+  scelta e tu suoni insieme. Verde = nota giusta e a tempo, arancione = fuori tempo (in anticipo, in ritardo o, con il
+  pianoforte MIDI, tenuta meno di metà del suo valore), rosso = sbagliata o mancata. Con 🥁 si sente anche il metronomo.
+- **Diteggiatura modificabile**: nella striscia delle note sopra la tastiera tocca una nota e scegli il dito (1–5);
+  la scelta resta salvata con il brano (cerchietto viola) e si può riportare alla diteggiatura automatica.
+- **🎚️ Suono**: volume separato per mano destra e mano sinistra/accordi (anche muto), **trasposizione** di mezzo tono in
+  mezzo tono (spartito, armatura, sigle, tastiera e suono; salvata con il brano) e, nell'ascolto, **dinamiche**
+  (pp…ff, crescendo/diminuendo), accenti, staccato e **pedale** di risonanza scritti nello spartito. Accanto ai controlli
+  compaiono la dinamica in corso e l'indicatore *Ped.*
   Toccando di nuovo il pulsante (✕) si torna al brano intero.
 - **Esercizio con accordi**: se in un accordo si sbaglia anche una sola nota, l'accordo va rifatto per intero
   (tutte le note), finché non è giusto.

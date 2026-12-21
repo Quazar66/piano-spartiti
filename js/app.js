@@ -7,10 +7,12 @@ import { Keyboard } from './keyboard.js';
 import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
-import { extractChordEvents, italianName, readScoreXml, stripBadHarmony } from './chords.js';
+import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, parseChordName } from './chords.js';
+import { transposeXml, transposeLabel } from './transpose.js';
+import { readExpression, buildExpression } from './expression.js';
 
 const $ = (s) => document.querySelector(s);
-const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626' };
+const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626', time: '#d97706' };
 
 const S = {
   osmd: null,
@@ -46,7 +48,19 @@ const S = {
   metro: localStorage.getItem('metro') === '1', // metronomo in ascolto
   prog: localStorage.getItem('prog') === '1', // velocità progressiva sulla sezione
   pieceId: null, // brano nella libreria
+  content: null, // file del brano aperto (originale, non trasposto)
+  label: '',
+  transpose: 0, // semitoni
+  fingers: {}, // diteggiatura scelta dall'utente: chiave nota -> dito
+  exprRaw: null, // dinamiche e pedale letti dal MusicXML
+  expr: null,
+  exprOn: localStorage.getItem('expr') !== '0',
+  vol: { R: volPref('volR'), L: volPref('volL') }, // volume delle due mani (0..1)
+  timed: localStorage.getItem('timed') === '1', // esercizio a tempo
+  tp: null, // esercizio a tempo in corso
+  tdet: { early: 0, late: 0, short: 0 },
 };
+function volPref(k) { const v = parseInt(localStorage.getItem(k), 10); return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) / 100 : 1; }
 const pdfView = new PdfView($('#pdfView'));
 
 // ---------- utilità ----------
@@ -142,16 +156,31 @@ const unlockAudio = () => initAudio();
 document.addEventListener('pointerdown', unlockAudio, { once: true });
 document.addEventListener('keydown', unlockAudio, { once: true });
 
-function playGroup(notes) {
-  // raggruppa per durata per suonare insieme le note dell'accordo
-  const byDur = new Map();
+/**
+ * Suona le note di uno step: durata (staccato, pedale), intensità (dinamiche, accenti)
+ * e volume della mano. st = step a cui appartengono (per leggere dinamiche e pedale).
+ */
+function playGroup(notes, st) {
+  const W = wholeSec();
+  const ex = S.exprOn && S.expr && st ? S.expr : null;
+  const t = st ? (st.ots ?? st.ts) : 0;
+  const pEnd = ex ? ex.pedalEnd(t) : null;
+  const base = ex && ex.hasDyn ? Math.min(1, ex.velocity(t) * 1.15) : 0.8;
+  // raggruppa per durata e intensità per suonare insieme le note dell'accordo
+  const groups = new Map();
   notes.forEach((n) => {
-    const d = Math.min(n.chord ? 16 : 6, n.dur * wholeSec());
-    const k = d.toFixed(3);
-    if (!byDur.has(k)) byDur.set(k, []);
-    byDur.get(k).push(n.midi);
+    const hv = S.vol[n.hand === 'L' ? 'L' : 'R'];
+    if (hv <= 0) return;
+    let dur = n.dur;
+    if (ex && n.stacc) dur *= 0.45;
+    if (pEnd != null) dur = Math.max(dur, pEnd - t); // pedale abbassato: la nota risuona fino al rilascio
+    const d = Math.min(n.chord ? 16 : pEnd != null ? 10 : 6, dur * W);
+    const v = Math.min(1, base + (ex && n.accent ? 0.14 : 0)) * Math.pow(hv, 1.5);
+    const k = d.toFixed(3) + '|' + v.toFixed(3);
+    if (!groups.has(k)) groups.set(k, { d, v, midis: [] });
+    groups.get(k).midis.push(n.midi);
   });
-  byDur.forEach((midis, d) => playNotes(midis, parseFloat(d)));
+  groups.forEach((g) => playNotes(g.midis, g.d, g.v));
 }
 
 // ---------- caricamento ----------
@@ -171,23 +200,36 @@ function ensureOsmd() {
   return S.osmd;
 }
 
-async function loadScore(content, label) {
+async function loadScore(content, label, opts = {}) {
   stopPlay();
   S.pieceId = null; // finché il brano non è registrato nella libreria
   $('#loading').hidden = false;
+  S.content = content;
+  S.label = label;
   try {
+    // impostazioni salvate del brano che servono prima di disegnarlo (tonalità, diteggiatura)
+    let rec = null;
+    try { rec = await libGet(pieceId(content)); } catch (e) { /* libreria non disponibile */ }
+    S.transpose = opts.transpose ?? rec?.transpose ?? 0;
+    S.fingers = rec?.fingers ? { ...rec.fingers } : {};
     const osmd = ensureOsmd();
     exitPdf();
     syncHandView();
     $('#welcome').hidden = true;
     $('#scoreWrap').hidden = false;
-    S.chordEvents = await extractChordEvents(content);
-    // sigle non gestite da OSMD: vanno tolte prima di aprire lo spartito
-    const xml = await readScoreXml(content);
+    let xml = await readScoreXml(content);
+    if (S.transpose) {
+      const tr = xml && transposeXml(xml, S.transpose, (t) => !!parseChordName(t));
+      if (tr) xml = tr.xml;
+      else { S.transpose = 0; toast('⚠️ Questo spartito non si può trasporre', 4000); }
+    }
+    S.chordEvents = await extractChordEvents(xml || content);
     S.repMarks = xml ? readRepeatMarks(xml) : null;
+    S.exprRaw = xml ? readExpression(xml) : null;
+    // sigle non gestite da OSMD: vanno tolte prima di aprire lo spartito
     const clean = xml && stripBadHarmony(xml);
     try {
-      await osmd.load(clean || content);
+      await osmd.load(clean || xml || content);
       osmd.zoom = S.zoom;
       osmd.render();
     } catch (e) {
@@ -209,16 +251,22 @@ async function loadScore(content, label) {
     rebuild();
     S.bpm = getBpm(osmd);
     const title = osmd.Sheet?.TitleString || label || 'Spartito';
-    $('#pieceTitle').textContent = title;
+    $('#pieceTitle').textContent = title + (S.transpose ? ` (${S.transpose > 0 ? '+' : '−'}${Math.abs(S.transpose)})` : '');
     document.title = `${title} · Piano Spartiti`;
+    syncSoundBtn();
     S.loaded = true;
     ['#controls', '#keyboard', '#legend'].forEach((s) => ($(s).hidden = false));
     syncView();
     $('#btnHands').disabled = S.staffCount < 2;
     kb.layout();
     if (!S.steps.length) throw new Error('Nessuna nota trovata nello spartito.');
-    await libOpened(content, label, title);
-    if (S.staffCount >= 2) {
+    await libOpened(content, label, title, !!opts.reload);
+    if (opts.reload) {
+      // stesso brano ridisegnato (es. trasposto): si resta dove si era
+      S.idx = Math.max(0, Math.min(S.steps.length - 1, opts.idx || 0));
+      if (S.mode === 'practice') startPractice();
+      else showStep(S.idx);
+    } else if (S.staffCount >= 2) {
       openHandDialog();
     } else {
       S.hands = 'both';
@@ -236,6 +284,9 @@ async function loadScore(content, label) {
 /** Ricava gli step dallo spartito renderizzato (anche dopo un nuovo render). */
 function rebuild() {
   let { steps, staffCount } = extractSteps(S.osmd, chordsActive() ? S.chordEvents : null);
+  steps.forEach((st) => { st.ots = st.ts; }); // istante nello spartito (non cambia con i ritornelli)
+  applyFingers(steps);
+  S.expr = S.exprRaw ? buildExpression(S.exprRaw, mStart) : null;
   // ritornelli, finali di 1ª/2ª volta, D.C., D.S.: gli step seguono l'ordine di esecuzione
   const nMeas = S.osmd.Sheet.SourceMeasures.length;
   S.hasRep = hasRepeats(S.repMarks) && S.repMarks.length === nMeas;
@@ -415,7 +466,7 @@ function scrollToCursor() {
 
 function resultColor(i) {
   const r = S.results.get(i);
-  return r === 'ok' ? COLORS.ok : r === 'bad' ? COLORS.bad : null;
+  return r === 'ok' ? COLORS.ok : r === 'bad' ? COLORS.bad : r === 'time' ? COLORS.time : null;
 }
 
 function colorStep(i, colorFor) {
@@ -475,7 +526,19 @@ function showStep(i) {
     p3d.setPlaying(S.mode === 'listen' ? hn.map((n) => n.midi) : hn.filter((n) => n.accomp).map((n) => n.midi));
   }
   showChordNow(i);
+  showExprNow(st);
   renderFingerPanel();
+}
+/** Dinamica in vigore e pedale abbassato, accanto ai controlli. */
+function showExprNow(st) {
+  const el = $('#exprNow');
+  const ex = S.exprOn && S.expr;
+  if (!ex || !(S.expr.hasDyn || S.expr.hasPedal)) { el.hidden = true; return; }
+  const t = st.ots ?? st.ts;
+  const mark = S.expr.mark(t);
+  const ped = S.expr.pedalEnd(t) != null;
+  el.hidden = !mark && !S.expr.hasPedal;
+  el.innerHTML = (mark ? `<i>${mark}</i>` : '') + (S.expr.hasPedal ? `<span class="ped${ped ? ' on' : ''}" title="Pedale di risonanza">Ped.</span>` : '');
 }
 
 /**
@@ -530,38 +593,42 @@ function renderFingerPanel() {
     if (!ns.length && j !== S.idx) continue;
     cols.push({ j, ns });
   }
-  const fn = (n) => `<span class="fn ${n.hand}${isAccomp(n) ? ' acc' : ''}">${n.name}${n.finger ? `<b>${n.finger}</b>` : ''}</span>`;
-  const row = (ns, hand, label) => {
+  const fn = (n, j) => `<span class="fn ${n.hand}${isAccomp(n) ? ' acc' : ''}${n.userFinger ? ' user' : ''}" data-k="${esc(fingerKey(S.steps[j], n))}" data-name="${esc(n.name)}" data-f="${n.finger || ''}" title="Tocca per cambiare il dito">${n.name}${n.finger ? `<b>${n.finger}</b>` : ''}</span>`;
+  const row = (ns, hand, label, j) => {
     const xs = ns.filter((n) => n.hand === hand).sort((a, b) => b.midi - a.midi);
     const ch = hand === 'L' && xs.find((n) => n.chord);
     const tag = ch ? `<span class="chn">${chordLabel(ch.chord)}</span>` : '';
-    return `<div class="row"><span class="h">${label}</span>${tag}${xs.map(fn).join('') || '·'}</div>`;
+    return `<div class="row"><span class="h">${label}</span>${tag}${xs.map((n) => fn(n, j)).join('') || '·'}</div>`;
   };
   p.innerHTML = cols.map(({ j, ns }) => {
     const res = S.results.get(j);
     const cls = `fcol${j === S.idx ? ' cur' : ''}${res ? ' res-' + res : ''}`;
-    const rows = (S.staffCount >= 2 ? [row(ns, 'R', 'MD'), row(ns, 'L', 'MS')] : [row(ns, 'R', '')]).join('');
+    const rows = (S.staffCount >= 2 ? [row(ns, 'R', 'MD', j), row(ns, 'L', 'MS', j)] : [row(ns, 'R', '', j)]).join('');
     return `<div class="${cls}" data-step="${j}">${rows}</div>`;
   }).join('');
   const cur = p.querySelector('.cur');
   if (cur) p.scrollLeft = Math.max(0, cur.offsetLeft - p.offsetLeft - 70);
 }
 $('#fingerPanel').addEventListener('click', (e) => {
+  const note = e.target.closest('.fn[data-k]');
+  if (note) { openFingerPop(note); return; }
   const col = e.target.closest('.fcol');
   if (!col) return;
   const j = +col.dataset.step;
-  if (S.mode === 'practice') enterStep(j);
+  if (S.mode === 'practice' && S.timed) { stopPlay(); showStep(j); }
+  else if (S.mode === 'practice') enterStep(j);
   else { stopPlay(); showStep(j); soundStep(S.steps[j]); }
 });
 
 // ---------- modalità Ascolto ----------
 function soundStep(st) {
   if (!st) return;
-  playGroup(st.notes.filter((n) => !n.tieCont && visible(n)));
+  playGroup(st.notes.filter((n) => !n.tieCont && visible(n)), st);
 }
 
 function play() {
   if (!S.loaded) return;
+  if (S.mode === 'practice') { if (S.timed) startTimed(); return; }
   initAudio();
   const { a, b } = range();
   if (S.idx < a || S.idx >= b) S.idx = a;
@@ -572,7 +639,7 @@ function play() {
   else tick(S.idx);
 }
 /** Battuta di attacco del metronomo prima di partire. */
-function countIn(i) {
+function countIn(i, then) {
   const st = S.steps[i];
   const beat = beatLen(st.m);
   const n = Math.max(2, Math.min(12, Math.round(nominalLen(st.m) / beat)));
@@ -581,7 +648,7 @@ function countIn(i) {
     metroClick(k * sec, k === 0);
     setTimeout(() => { if (S.playing) toast(`🥁 ${k + 1}`, Math.max(300, sec * 900)); }, k * sec * 1000);
   }
-  S.timer = setTimeout(() => tick(i), n * sec * 1000);
+  S.timer = setTimeout(() => (then ? then() : tick(i)), n * sec * 1000);
 }
 function tick(i) {
   if (!S.playing) return;
@@ -614,6 +681,7 @@ function tick(i) {
 }
 function stopPlay() {
   S.playing = false;
+  S.tp = null;
   clearTimeout(S.timer);
   stopClicks();
   updatePlayBtn();
@@ -625,15 +693,172 @@ function updatePlayBtn() {
 }
 
 // ---------- modalità Esercizio ----------
-function startPractice() {
+function startPractice(go = false) {
   stopPlay();
   clearTimeout(S.timer);
+  S.waiting = null;
   S.results.clear();
-  S.stats = { ok: 0, bad: 0 };
+  S.stats = { ok: 0, bad: 0, late: 0 };
+  S.tdet = { early: 0, late: 0, short: 0 };
   S.steps.forEach((_, i) => colorStep(i, () => null));
   S.current = [];
   updateStats();
+  if (S.timed) {
+    // a tempo: si parte con ▶ (dopo una battuta di attacco)
+    showStep(range().a);
+    if (go) startTimed();
+    return;
+  }
   enterStep(range().a);
+}
+
+// ---------- esercizio a tempo ----------
+// Lo spartito scorre alla velocità scelta e tu suoni insieme: conta la nota giusta
+// e anche il momento (in anticipo, in ritardo) e, con il pianoforte MIDI, quanto la tieni.
+function startTimed() {
+  if (!S.loaded) return;
+  initAudio();
+  const { a, b } = range();
+  const from = S.idx > a && S.idx <= b ? S.idx : a;
+  startPractice();
+  S.playing = true;
+  updatePlayBtn();
+  countIn(from, () => timedBegin(from));
+}
+function timedBegin(from) {
+  const { b } = range();
+  const W = wholeSec() * 1000;
+  const t0 = performance.now(), base = S.steps[from].ts;
+  const entries = [];
+  for (let i = from; i <= b; i++) {
+    const st = S.steps[i];
+    const notes = st.notes.filter((n) => !n.tieCont && !n.grace && n.hand && practiced(n.hand));
+    if (!notes.length) continue;
+    const beatMs = beatLen(st.m) * W;
+    entries.push({
+      i, t: t0 + (st.ts - base) * W, notes, expected: new Set(notes.map((n) => n.midi)), hit: new Map(), wrong: false,
+      tol: Math.max(90, Math.min(170, beatMs * 0.16)), // scarto accettato per essere "a tempo"
+      win: Math.max(220, Math.min(480, beatMs * 0.5)), // oltre questo la nota non conta per quel punto
+    });
+  }
+  S.tp = { from, b, t0, base, W, entries, held: new Map() };
+  timedTick(from);
+}
+function timedTick(i) {
+  const tp = S.tp;
+  if (!S.playing || !tp) return;
+  showStep(i);
+  const st = S.steps[i];
+  const acc = st.notes.filter((n) => !n.tieCont && isAccomp(n));
+  if (S.accomp && acc.length) playGroup(acc, st);
+  if (S.metro) scheduleClicks(st);
+  timedSweep(false);
+  if (i >= tp.b) {
+    const last = tp.entries[tp.entries.length - 1];
+    const wait = Math.max(st.dt * tp.W, last ? last.t + last.win - performance.now() : 0) + 60;
+    S.timer = setTimeout(timedEnd, wait);
+    return;
+  }
+  const next = tp.t0 + (S.steps[i + 1].ts - tp.base) * tp.W;
+  S.timer = setTimeout(() => timedTick(i + 1), Math.max(0, next - performance.now()));
+}
+function timedNote(midi, src) {
+  const tp = S.tp;
+  const now = performance.now();
+  let best = null, bm = midi;
+  for (const e of tp.entries) {
+    if (e.done) continue;
+    const d = now - e.t;
+    if (d < -e.win) break;
+    if (d > e.win) continue;
+    let m = midi;
+    let ok = e.expected.has(m) && !e.hit.has(m);
+    if (!ok && src === 'mic') {
+      const same = [...e.expected].find((x) => x % 12 === midi % 12 && !e.hit.has(x));
+      if (same !== undefined) { m = same; ok = true; }
+    }
+    if (ok && (!best || Math.abs(d) < Math.abs(now - best.t))) { best = e; bm = m; }
+  }
+  if (best) {
+    const d = now - best.t;
+    best.hit.set(bm, d);
+    if (src === 'mic') best.mic = true;
+    view.flash(midi, Math.abs(d) <= best.tol ? 'ok' : 'hit');
+    const n = best.notes.find((x) => x.midi === bm);
+    if (src === 'midi' && n) tp.held.set(midi, { e: best, at: now, ms: n.dur * tp.W });
+    return;
+  }
+  view.flash(midi, 'bad');
+  // nota sbagliata: vale per il punto più vicino ancora aperto
+  let near = null;
+  for (const e of tp.entries) {
+    if (e.done || Math.abs(now - e.t) > e.win) continue;
+    if (!near || Math.abs(now - e.t) < Math.abs(now - near.t)) near = e;
+  }
+  if (near) near.wrong = true;
+}
+function timedRelease(midi) {
+  const tp = S.tp;
+  const h = tp?.held.get(midi);
+  if (!h) return;
+  tp.held.delete(midi);
+  const held = performance.now() - h.at;
+  if (h.ms < 350 || held >= h.ms * 0.5) return;
+  // nota lasciata troppo presto (meno di metà del suo valore)
+  h.e.short = true;
+  if (h.e.done && h.e.res === 'ok') {
+    S.stats.ok--; S.stats.late++; S.tdet.short++;
+    setTimedResult(h.e, 'time');
+  }
+}
+function timedSweep(all) {
+  const tp = S.tp;
+  if (!tp) return;
+  const now = performance.now();
+  for (const e of tp.entries) {
+    if (e.done) continue;
+    if (!all && now <= e.t + e.win) break;
+    e.done = true;
+    const complete = [...e.expected].every((m) => e.hit.has(m)) || (e.mic && e.hit.size > 0);
+    let res;
+    if (!complete || e.wrong) { res = 'bad'; S.stats.bad++; }
+    else {
+      const worst = [...e.hit.values()].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
+      if (Math.abs(worst) > e.tol) { res = 'time'; S.stats.late++; if (worst < 0) S.tdet.early++; else S.tdet.late++; }
+      else if (e.short) { res = 'time'; S.stats.late++; S.tdet.short++; }
+      else { res = 'ok'; S.stats.ok++; }
+    }
+    setTimedResult(e, res);
+  }
+}
+function setTimedResult(e, res) {
+  e.res = res;
+  S.results.set(e.i, res);
+  if (e.i !== S.idx) colorStep(e.i, (n) => (isAccomp(n) ? null : resultColor(e.i)));
+  updateStats();
+}
+function timedEnd() {
+  if (!S.tp) return;
+  timedSweep(true);
+  S.playing = false;
+  S.tp = null;
+  clearTimeout(S.timer);
+  updatePlayBtn();
+  showStep(range().a);
+  if (S.sel) sectionDone(); else finishPractice();
+}
+/** Riepilogo dell'esercizio: { tot, pct, html } */
+function practiceSummary() {
+  const st = S.stats;
+  const tot = st.ok + st.bad + (st.late || 0);
+  const pct = tot ? Math.round((st.ok / tot) * 100) : 0;
+  let html = `Note e accordi giusti${S.timed ? ' e a tempo' : ''}: <b>${st.ok}</b> su <b>${tot}</b>`;
+  if (S.timed) {
+    const d = S.tdet;
+    const why = [d.early && `${d.early} in anticipo`, d.late && `${d.late} in ritardo`, d.short && `${d.short} tenute troppo poco`].filter(Boolean).join(', ');
+    html += `<br>⏱ Fuori tempo: <b>${st.late || 0}</b>${why ? ` (${why})` : ''} · sbagliate o mancate: <b>${st.bad}</b>`;
+  }
+  return { tot, pct, html };
 }
 
 function enterStep(i) {
@@ -649,14 +874,14 @@ function enterStep(i) {
   if (!expected.length) {
     // nessuna nota da suonare per l'utente: l'app suona l'accompagnamento e prosegue
     if (S.accomp && acc.length) {
-      playGroup(acc);
+      playGroup(acc, st);
       S.timer = setTimeout(() => enterStep(i + 1), st.dt * wholeSec() * 1000);
     } else {
       S.timer = setTimeout(() => enterStep(i + 1), 0);
     }
     return;
   }
-  S.waiting = { i, expected: new Set(expected.map((n) => n.midi)), matched: new Set(), acc, accPlayed: false, wrong: false, lastHint: 0 };
+  S.waiting = { i, st, expected: new Set(expected.map((n) => n.midi)), matched: new Set(), acc, accPlayed: false, wrong: false, lastHint: 0 };
 }
 
 function judge(ok) {
@@ -671,23 +896,24 @@ function judge(ok) {
 }
 
 function updateStats() {
-  const tot = S.stats.ok + S.stats.bad;
+  const tot = S.stats.ok + S.stats.bad + (S.stats.late || 0);
   $('#statOk').textContent = S.stats.ok;
   $('#statBad').textContent = S.stats.bad;
+  $('#statLate').textContent = S.stats.late || 0;
+  $('#statLateBox').hidden = !S.timed;
   $('#statPct').textContent = tot ? Math.round((S.stats.ok / tot) * 100) + '%' : '–';
 }
 
 function finishPractice() {
   S.waiting = null;
-  const tot = S.stats.ok + S.stats.bad;
-  const pct = tot ? Math.round((S.stats.ok / tot) * 100) : 0;
+  const { tot, pct, html } = practiceSummary();
   const msg = pct >= 95 ? 'Perfetto! 🌟' : pct >= 80 ? 'Molto bene! 👏' : pct >= 60 ? 'Buon lavoro, continua così! 💪' : 'Riprova con calma, magari a velocità ridotta. 🐢';
-  if (tot) libHistory({ sec: null, pct, ok: S.stats.ok, tot });
-  $('#doneText').innerHTML = `Note e accordi giusti: <b>${S.stats.ok}</b> su <b>${tot}</b><br>Precisione: <b>${pct}%</b><br>${msg}`;
+  if (tot) libHistory({ sec: null, pct, ok: S.stats.ok, tot, timed: S.timed });
+  $('#doneText').innerHTML = `${html}<br>Precisione: <b>${pct}%</b><br>${msg}`;
   $('#doneDialog').showModal();
 }
 $('#doneDialog').addEventListener('close', () => {
-  if ($('#doneDialog').returnValue === 'again') startPractice();
+  if ($('#doneDialog').returnValue === 'again') startPractice(true);
 });
 
 // ---------- ingresso note ----------
@@ -697,6 +923,7 @@ function onNoteOn(midi, src) {
   initAudio();
   if (src === 'touch') playNotes([midi], 0.9);
   if (src === 'midi') { heldMidi.add(midi); view.press(midi, true); }
+  if (S.mode === 'practice' && S.tp) { timedNote(midi, src); return; }
   const w = S.waiting;
   if (S.mode !== 'practice' || !w) { view.flash(midi, 'hit'); return; }
 
@@ -710,7 +937,7 @@ function onNoteOn(midi, src) {
   if (match) {
     w.matched.add(m);
     view.flash(midi, 'ok');
-    if (S.accomp && !w.accPlayed && w.acc.length) { w.accPlayed = true; playGroup(w.acc); }
+    if (S.accomp && !w.accPlayed && w.acc.length) { w.accPlayed = true; playGroup(w.acc, w.st); }
     // con il microfono si riconosce una nota alla volta: basta una nota dell'accordo
     const complete = src === 'mic' || [...w.expected].every((e) => w.matched.has(e));
     if (complete) judge(!w.wrong);
@@ -740,7 +967,7 @@ function repropose(w) {
   }, 450);
 }
 function onNoteOff(midi, src) {
-  if (src === 'midi') { heldMidi.delete(midi); view.press(midi, false); }
+  if (src === 'midi') { heldMidi.delete(midi); view.press(midi, false); if (S.tp) timedRelease(midi); }
 }
 
 // tastiera del computer (comodo per provare): A W S E D F T G Y H U J K = Do4..Do5
@@ -804,14 +1031,16 @@ function setMode(m) {
   clearTimeout(S.timer);
   S.waiting = null;
   const practice = m === 'practice';
-  $('#btnPlay').hidden = practice;
+  $('#btnPlay').hidden = practice && !S.timed;
   $('#btnLoop').hidden = practice;
+  $('#btnTimed').hidden = !practice;
   $('#stats').hidden = !practice;
   if (!S.loaded) return;
   if (practice) {
     initAudio();
     startPractice();
-    toast(midi.connected().length ? '🎯 Suona le note evidenziate sul pianoforte' : '🎯 Suona le note evidenziate (pianoforte MIDI, microfono o tasti a schermo)', 3500);
+    if (S.timed) toast('⏱ Esercizio a tempo: premi ▶ e, dopo una battuta di attacco, suona insieme allo spartito che scorre', 4500);
+    else toast(midi.connected().length ? '🎯 Suona le note evidenziate sul pianoforte' : '🎯 Suona le note evidenziate (pianoforte MIDI, microfono o tasti a schermo)', 3500);
   } else {
     S.results.clear();
     S.steps.forEach((_, i) => colorStep(i, () => null));
@@ -839,6 +1068,7 @@ function nextWithNotes(from, dir) {
 }
 function step(dir) {
   if (!S.loaded) return;
+  if (S.mode === 'practice' && S.timed) { stopPlay(); showStep(nextWithNotes(S.idx, dir)); return; }
   if (S.mode === 'practice') { enterStep(nextWithNotes(S.idx, dir)); return; }
   const was = S.playing;
   stopPlay();
@@ -848,6 +1078,7 @@ function step(dir) {
 }
 
 $('#speed').addEventListener('input', (e) => {
+  if (S.tp) { stopPlay(); toast('⏱ Velocità cambiata: premi ▶ per ripartire', 2500); }
   S.speed = e.target.value / 100;
   $('#speedOut').textContent = e.target.value + '%';
   libSaveSoon();
@@ -1027,11 +1258,10 @@ $('#score').addEventListener('click', (e) => {
 /** Fine della sezione in modalità Esercizio. */
 function sectionDone() {
   S.waiting = null;
-  const tot = S.stats.ok + S.stats.bad;
-  const pct = tot ? Math.round((S.stats.ok / tot) * 100) : 0;
+  const { tot, pct, html } = practiceSummary();
   const msg = pct >= 95 ? 'Perfetto! Puoi andare avanti. 🌟' : pct >= 80 ? 'Molto bene! 👏' : 'Ripetila ancora qualche volta, magari più lentamente. 🐢';
   const last = S.osmd.Sheet.SourceMeasures.length - 1;
-  if (tot) libHistory({ sec: selLabel(), pct, ok: S.stats.ok, tot });
+  if (tot) libHistory({ sec: selLabel(), pct, ok: S.stats.ok, tot, timed: S.timed });
   // velocità progressiva: se la sezione è venuta bene si accelera un po'
   let prog = '';
   if (S.prog) {
@@ -1040,7 +1270,7 @@ function sectionDone() {
     else if (pct >= 90) prog = '<br>📈 Sei già alla velocità piena (100%).';
     else prog = `<br>📈 Velocità invariata (${sp}%): serve almeno il 90% per accelerare.`;
   }
-  $('#sectionText').innerHTML = `Battute <b>${selLabel()}</b><br>Note e accordi giusti: <b>${S.stats.ok}</b> su <b>${tot}</b> · Precisione: <b>${pct}%</b><br>${msg}${prog}`;
+  $('#sectionText').innerHTML = `Battute <b>${selLabel()}</b><br>${html} · Precisione: <b>${pct}%</b><br>${msg}${prog}`;
   $('#btnSecNext').hidden = S.sel.to >= last;
   $('#btnSecGo').hidden = S.sel.to >= last;
   $('#sectionDialog').showModal();
@@ -1048,7 +1278,7 @@ function sectionDone() {
 $('#sectionDialog').addEventListener('close', () => {
   const v = $('#sectionDialog').returnValue;
   const last = S.osmd.Sheet.SourceMeasures.length - 1;
-  if (v === 'again') startPractice();
+  if (v === 'again') startPractice(true);
   else if (v === 'next') {
     const len = S.sel.to - S.sel.from + 1;
     const from = Math.min(last, S.sel.to + 1);
@@ -1059,8 +1289,8 @@ $('#sectionDialog').addEventListener('close', () => {
     S.sel = null;
     drawSel();
     libSaveSoon();
-    enterStep(b + 1);
-    toast('▶ Si prosegue con il resto del brano');
+    if (S.timed) { showStep(Math.min(S.steps.length - 1, b + 1)); toast('▶ Premi ▶ per proseguire a tempo con il resto del brano'); }
+    else { enterStep(b + 1); toast('▶ Si prosegue con il resto del brano'); }
   }
 });
 
@@ -1118,7 +1348,7 @@ $('#btnMetro').addEventListener('click', () => {
   localStorage.setItem('metro', S.metro ? '1' : '0');
   syncMetroBtn();
   if (!S.metro) stopClicks();
-  toast(S.metro ? '🥁 Metronomo attivo in Ascolto: prima di partire conta una battuta' : '🥁 Metronomo spento', 3000);
+  toast(S.metro ? '🥁 Metronomo attivo (Ascolto ed esercizio a tempo): prima di partire conta una battuta' : '🥁 Metronomo spento', 3000);
 });
 syncMetroBtn();
 
@@ -1133,7 +1363,7 @@ $('#btnProg').addEventListener('click', () => {
 });
 
 // ---------- libreria dei brani ----------
-async function libOpened(content, label, title) {
+async function libOpened(content, label, title, quiet = false) {
   try {
     const id = pieceId(content);
     const rec = (await libGet(id)) || { id, added: Date.now(), history: [] };
@@ -1153,7 +1383,9 @@ async function libOpened(content, label, title) {
     }
     if (rec.hands && S.staffCount >= 2) { S.hands = rec.hands; S.accomp = rec.accomp !== false; }
     await libPut(rec);
-    S.libMsg = got.join(', '); // mostrato dopo la scelta delle mani
+    if (!quiet && S.transpose) got.push(`trasposto ${S.transpose > 0 ? '+' : '−'}${Math.abs(S.transpose)}`);
+    if (!quiet && Object.keys(S.fingers).length) got.push('la tua diteggiatura');
+    S.libMsg = quiet ? '' : got.join(', '); // mostrato dopo la scelta delle mani
     renderRecent();
   } catch (e) {
     console.warn('Libreria non disponibile:', e);
@@ -1164,18 +1396,22 @@ function libSaveSoon() {
   clearTimeout(libT);
   const id = S.pieceId;
   if (!id) return;
-  libT = setTimeout(async () => {
-    try {
-      const rec = await libGet(id);
-      if (!rec || id !== S.pieceId) return;
-      rec.speed = Math.round(S.speed * 100);
-      rec.sel = S.sel ? { from: S.sel.from, to: S.sel.to } : null;
-      rec.selLabel = S.sel ? selLabel() : null;
-      rec.hands = S.hands;
-      rec.accomp = S.accomp;
-      await libPut(rec);
-    } catch (e) { /* libreria non disponibile */ }
-  }, 700);
+  libT = setTimeout(() => libSave(id), 700);
+}
+function libSaveNow() { clearTimeout(libT); return S.pieceId ? libSave(S.pieceId) : Promise.resolve(); }
+async function libSave(id) {
+  try {
+    const rec = await libGet(id);
+    if (!rec || id !== S.pieceId) return;
+    rec.speed = Math.round(S.speed * 100);
+    rec.sel = S.sel ? { from: S.sel.from, to: S.sel.to } : null;
+    rec.selLabel = S.sel ? selLabel() : null;
+    rec.hands = S.hands;
+    rec.accomp = S.accomp;
+    rec.transpose = S.transpose;
+    rec.fingers = S.fingers;
+    await libPut(rec);
+  } catch (e) { /* libreria non disponibile */ }
 }
 async function libHistory(entry) {
   const id = S.pieceId;
@@ -1200,6 +1436,7 @@ function libRow(r) {
   }
   if (r.selLabel) meta.push(`sezione ${esc(r.selLabel)}`);
   if (r.speed) meta.push(`velocità ${r.speed}%`);
+  if (r.transpose) meta.push(`trasposto ${r.transpose > 0 ? '+' : '−'}${Math.abs(r.transpose)}`);
   const trend = h.slice(-12).map((x) => BARS[Math.min(7, Math.floor(x.pct / 12.5))]).join('');
   return `<div class="lib-item" data-id="${esc(r.id)}">
     <div class="lib-main"><b>${esc(r.title || r.name || 'Spartito')}</b>
@@ -1400,6 +1637,154 @@ window.addEventListener('resize', () => {
     if (Math.abs(window.innerWidth - S.lastWidth) > 40) { S.lastWidth = window.innerWidth; rerender(); }
   }, 400);
 });
+
+
+// ---------- esercizio a tempo: pulsante ----------
+function syncTimedBtn() {
+  const b = $('#btnTimed');
+  b.classList.toggle('on', S.timed);
+  b.title = S.timed
+    ? 'Esercizio a tempo: lo spartito scorre e conta anche quando suoni. Tocca per tornare all\'esercizio nota per nota'
+    : 'Esercizio nota per nota (l\'app ti aspetta). Tocca per esercitarti a tempo';
+  if (S.mode === 'practice') $('#btnPlay').hidden = !S.timed;
+}
+$('#btnTimed').addEventListener('click', () => {
+  S.timed = !S.timed;
+  localStorage.setItem('timed', S.timed ? '1' : '0');
+  syncTimedBtn();
+  if (S.loaded && S.mode === 'practice') startPractice();
+  toast(S.timed
+    ? '⏱ A tempo: premi ▶, conta una battuta e poi suona insieme allo spartito. Verde = giusta e a tempo, arancione = fuori tempo, rosso = sbagliata o mancata'
+    : '🎯 Nota per nota: l\'app aspetta la nota giusta', 5000);
+});
+syncTimedBtn();
+
+// ---------- diteggiatura modificabile ----------
+/** Chiave stabile di una nota (istante nello spartito, rigo, altezza nella tonalità originale). */
+function fingerKey(st, n) { return `${(st.ots ?? st.ts).toFixed(4)}|${n.staffId}|${n.midi - S.transpose}`; }
+function applyFingers(steps) {
+  if (!S.fingers || !Object.keys(S.fingers).length) return;
+  const last = new Map();
+  steps.forEach((st) => st.notes.forEach((n) => {
+    const k = n.hand + n.midi;
+    if (!n.tieCont) {
+      const f = S.fingers[fingerKey(st, n)];
+      if (f) { n.finger = f; n.userFinger = true; }
+      last.set(k, n.finger);
+    } else if (last.has(k)) n.finger = last.get(k); // la nota legata resta sullo stesso dito
+  }));
+}
+let fingerPop = null;
+function openFingerPop(span) {
+  if (!fingerPop) {
+    fingerPop = document.createElement('div');
+    fingerPop.id = 'fingerPop';
+    document.body.appendChild(fingerPop);
+    fingerPop.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-f]');
+      if (!b) return;
+      setFinger(fingerPop.dataset.k, +b.dataset.f, fingerPop.dataset.name);
+      closeFingerPop();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (fingerPop.hidden || e.target.closest('#fingerPop') || e.target.closest('.fn[data-k]')) return;
+      closeFingerPop();
+    });
+  }
+  const cur = +span.dataset.f || 0;
+  const user = span.classList.contains('user');
+  fingerPop.dataset.k = span.dataset.k;
+  fingerPop.dataset.name = span.dataset.name;
+  fingerPop.innerHTML = `<div class="fp-t">Dito per <b>${esc(span.dataset.name)}</b></div>
+    <div class="fp-b">${[1, 2, 3, 4, 5].map((f) => `<button type="button" class="btn small${f === cur ? ' on' : ''}" data-f="${f}">${f}</button>`).join('')}</div>
+    ${user ? '<button type="button" class="btn small fp-auto" data-f="0">↺ Automatica</button>' : ''}
+    <div class="fp-h">1 pollice · 2 indice · 3 medio · 4 anulare · 5 mignolo</div>`;
+  fingerPop.hidden = false;
+  const r = span.getBoundingClientRect();
+  const w = fingerPop.offsetWidth, h = fingerPop.offsetHeight;
+  const x = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+  const y = r.top - h - 8 > 6 ? r.top - h - 8 : r.bottom + 8;
+  Object.assign(fingerPop.style, { left: x + 'px', top: y + 'px' });
+}
+function closeFingerPop() { if (fingerPop) fingerPop.hidden = true; }
+function setFinger(k, f, name) {
+  if (!k) return;
+  if (f) S.fingers[k] = f; else delete S.fingers[k];
+  const keep = S.idx, waiting = S.waiting, playing = S.playing;
+  if (playing) stopPlay();
+  rebuild(); // ricalcola la diteggiatura e applica le scelte dell'utente
+  S.idx = keep;
+  showStep(keep);
+  S.waiting = waiting;
+  libSaveSoon();
+  toast(f ? `✏️ ${name}: dito ${f} (salvato con il brano)` : `↺ ${name}: diteggiatura automatica`, 2500);
+}
+
+// ---------- suono: volume delle mani, trasposizione, espressione ----------
+function syncSoundBtn() {
+  const b = $('#btnSound');
+  b.classList.toggle('on', !!S.transpose);
+  b.querySelector('.t').textContent = S.transpose ? `Suono · ${S.transpose > 0 ? '+' : '−'}${Math.abs(S.transpose)}` : 'Suono';
+}
+function syncSoundDialog() {
+  for (const h of ['R', 'L']) {
+    $('#vol' + h).value = Math.round(S.vol[h] * 100);
+    $('#vol' + h + 'Out').textContent = S.vol[h] > 0 ? Math.round(S.vol[h] * 100) + '%' : 'muto';
+  }
+  const tn = trPending ?? S.transpose;
+  $('#trOut').textContent = tn > 0 ? '+' + tn : String(tn).replace('-', '−');
+  $('#trHint').textContent = S.loaded ? transposeLabel(tn) : 'Apri uno spartito MusicXML per trasporlo.';
+  $('#chkExpr').checked = S.exprOn;
+  const ex = S.expr;
+  $('#exprHint').textContent = !S.loaded ? ''
+    : ex && (ex.hasDyn || ex.hasPedal)
+      ? `In questo brano: ${[ex.hasDyn && 'dinamiche', ex.hasPedal && 'pedale'].filter(Boolean).join(' e ')}.`
+      : 'Questo brano non ha dinamiche né pedale scritti (restano accenti e staccato, se ci sono).';
+}
+for (const h of ['R', 'L']) {
+  $('#vol' + h).addEventListener('input', (e) => {
+    S.vol[h] = e.target.value / 100;
+    localStorage.setItem('vol' + h, e.target.value);
+    syncSoundDialog();
+  });
+  $('#vol' + h).addEventListener('change', () => {
+    // prova del volume: suona una nota della mano
+    if (S.vol[h] > 0) playGroup([{ midi: h === 'R' ? 72 : 48, dur: 0.25, hand: h }], null);
+  });
+}
+let trPending = null, trT = null;
+function changeTranspose(n) {
+  if (!S.loaded) return;
+  trPending = Math.max(-12, Math.min(12, n));
+  syncSoundDialog();
+  clearTimeout(trT);
+  trT = setTimeout(applyTranspose, 650); // più tocchi di fila: si ridisegna una volta sola
+}
+async function applyTranspose() {
+  const n = trPending;
+  trPending = null;
+  if (n == null || n === S.transpose || !S.loaded) { syncSoundDialog(); return; }
+  stopPlay();
+  await libSaveNow();
+  await loadScore(S.content, S.label, { reload: true, transpose: n, idx: S.idx });
+  libSaveSoon();
+  syncSoundDialog();
+  toast(n ? `🎼 Trasposto: ${transposeLabel(n)}` : '🎼 Tonalità originale', 3000);
+}
+$('#trDown').addEventListener('click', () => changeTranspose((trPending ?? S.transpose) - 1));
+$('#trUp').addEventListener('click', () => changeTranspose((trPending ?? S.transpose) + 1));
+$('#trReset').addEventListener('click', () => changeTranspose(0));
+$('#chkExpr').addEventListener('change', (e) => {
+  S.exprOn = e.target.checked;
+  localStorage.setItem('expr', S.exprOn ? '1' : '0');
+  if (S.loaded) showExprNow(S.steps[S.idx]);
+  syncSoundDialog();
+});
+$('#btnSound').addEventListener('click', () => {
+  syncSoundDialog();
+  $('#soundDialog').showModal();
+});
+syncSoundBtn();
 
 // ---------- avvio ----------
 midi.init().then((ok) => {
