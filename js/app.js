@@ -427,7 +427,7 @@ function showStep(i) {
   });
   view.clear();
   const shown = [];
-  const strikeMs = Math.max(90, Math.min(220, st.dt * wholeSec() * 600));
+  const strikeMs = Math.max(140, Math.min(320, st.dt * wholeSec() * 700));
   st.notes.forEach((n) => {
     if (n.tieCont || !visible(n)) return;
     view.highlight(n.midi, n.hand || 'R', S.showFing ? n.finger : null, isAccomp(n));
@@ -1156,6 +1156,15 @@ midi.init().then((ok) => {
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  // quando arriva una nuova versione dell'app la pagina si ricarica da sola (una volta)
+  if (navigator.serviceWorker.controller) {
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
+  }
 }
 
 // Supporto test/automazione: espone lo stato
