@@ -22,6 +22,9 @@ const OFF = [0, 0, 1.15, 2.1, 3.0, 3.85];
 // Accorciamento naturale delle dita viste dall'alto (dito appena curvo sul tasto)
 const NAT_K = 0.88;
 
+// Snellimento: le dita sono più sottili dell'illustrazione,
+// così ogni dito resta sul suo tasto senza coprire quelli vicini
+const FING_W = 0.8;
 const geo = {};
 for (let f = 1; f <= 5; f++) {
   const { tip, base, ht, hb } = FING[f];
@@ -37,7 +40,8 @@ for (let f = 1; f <= 5; f++) {
       [t2[0] + px * ht, t2[1] + py * ht], [t2[0] - px * ht, t2[1] - py * ht],
       [b2[0] - px * hb, b2[1] - py * hb], [b2[0] + px * hb, b2[1] + py * hb],
     ],
-    cut: [[base[0] + px * hb, base[1] + py * hb], [base[0] - px * hb, base[1] - py * hb]].sort((a, b) => a[0] - b[0]),
+    // taglio del dorso alla larghezza del dito assottigliato (il pollice resta largo)
+    cut: ((w) => [[base[0] + px * w, base[1] + py * w], [base[0] - px * w, base[1] - py * w]].sort((a, b) => a[0] - b[0]))(f === 1 ? hb : hb * FING_W),
   };
 }
 // dorso: tutta l'immagine tranne le dita (taglio lungo le basi)
@@ -45,7 +49,7 @@ const PALM = [
   [0, IMG.h], geo[1].cut[0], geo[1].cut[1],
   geo[2].cut[0], geo[2].cut[1], geo[3].cut[0], geo[3].cut[1],
   geo[4].cut[0], geo[4].cut[1], geo[5].cut[0], geo[5].cut[1],
-  [IMG.w, 290], [IMG.w, IMG.h],
+  [428, 345], [IMG.w, 345], [IMG.w, IMG.h], // bordo esterno sotto il mignolo
 ];
 const clip = (pts) => `polygon(${pts.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(',')})`;
 /** Sfumatura lungo l'asse del dito: trasparente sotto la nocca, piena subito sopra. */
@@ -231,7 +235,7 @@ export class Hands {
       const vx = nx - bx, vy = ny - by;
       const k = Math.max(0.3, Math.min(thumb ? 1.5 : 1.2, Math.hypot(vx, vy) / geo[f].L));
       const a1 = heading(vx, vy);
-      el.style.transform = `rotate(${a1.toFixed(2)}deg) scaleY(${k.toFixed(3)}) rotate(${(-geo[f].head).toFixed(2)}deg)`;
+      el.style.transform = `rotate(${a1.toFixed(2)}deg) scale(${thumb ? 1 : FING_W}, ${k.toFixed(3)}) rotate(${(-geo[f].head).toFixed(2)}deg)`;
       el.classList.toggle('down', !!n);
       if (n && fresh && !n.held) {
         el.classList.remove('tap');
