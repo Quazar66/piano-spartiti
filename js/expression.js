@@ -14,7 +14,7 @@ const txt = (el, sel) => el.querySelector(sel)?.textContent.trim() ?? '';
  *  pedal: [{measure, offset, down: true|false}]
  */
 export function readExpression(xml) {
-  const out = { dyn: [], acc: [], wedge: [], pedal: [] };
+  const out = { dyn: [], acc: [], wedge: [], pedal: [], tempo: [] };
   if (!xml) return out;
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) return out;
@@ -61,8 +61,13 @@ export function readExpression(xml) {
           else if (t === 'stop' || t === 'discontinue') out.pedal.push({ ...where, down: false });
           else if (t === 'change') { out.pedal.push({ ...where, down: false }); out.pedal.push({ ...where, down: true }); }
         });
+        // tempo: indicazione metronomica stampata (♩ = 69) oppure tempo di riproduzione nascosto
+        const met = el.querySelector('direction-type > metronome');
+        const mb = met && metronomeBpm(met);
+        if (mb) out.tempo.push({ ...where, bpm: mb, printed: true });
         // <sound> senza segni grafici
         const s = el.querySelector(':scope > sound');
+        if (s && s.hasAttribute('tempo') && +s.getAttribute('tempo') > 10) out.tempo.push({ ...where, bpm: +s.getAttribute('tempo'), printed: false });
         if (s) {
           if (!el.querySelector('direction-type > dynamics') && s.hasAttribute('dynamics')) {
             const v = +s.getAttribute('dynamics');
@@ -75,6 +80,29 @@ export function readExpression(xml) {
     }
   });
   return out;
+}
+
+/** ♩ = 69, ♪ = 120, 𝅗𝅥. = 50… convertito in semiminime al minuto. */
+function metronomeBpm(m) {
+  const unit = m.querySelector('beat-unit')?.textContent.trim();
+  const pm = parseFloat(m.querySelector('per-minute')?.textContent);
+  const UNIT = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, breve: 8 };
+  if (!unit || !(pm > 0) || !UNIT[unit]) return null;
+  const dots = m.querySelectorAll('beat-unit-dot').length;
+  const bpm = pm * UNIT[unit] * (dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1);
+  return bpm > 10 && bpm < 500 ? bpm : null;
+}
+
+/**
+ * Cambi di tempo nel corso del brano: [{t (semibrevi dall'inizio), bpm}].
+ * Se lo spartito ha indicazioni metronomiche stampate valgono solo quelle: alcuni programmi
+ * salvano tempi di riproduzione nascosti che non corrispondono a ciò che è scritto.
+ */
+export function tempoMap(e, mStart) {
+  const list = e?.tempo || [];
+  const printed = list.filter((x) => x.printed);
+  const use = printed.length ? printed : list;
+  return use.map((x) => ({ t: mStart(x.measure) + x.offset, bpm: x.bpm })).sort((a, b) => a.t - b.t);
 }
 
 export function hasExpression(e) {

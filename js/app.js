@@ -9,7 +9,7 @@ import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
 import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, parseChordName } from './chords.js';
 import { transposeXml, transposeLabel } from './transpose.js';
-import { readExpression, buildExpression } from './expression.js';
+import { readExpression, buildExpression, tempoMap } from './expression.js';
 
 const $ = (s) => document.querySelector(s);
 const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626', time: '#d97706' };
@@ -76,7 +76,8 @@ const practiced = (hand) => S.hands === 'both' || S.hands === hand;
 // nota suonata/mostrata dall'app come accompagnamento
 const isAccomp = (n) => !n.hand || !practiced(n.hand);
 const visible = (n) => !isAccomp(n) || S.accomp;
-const wholeSec = () => 240 / S.bpm / S.speed; // durata di una semibreve in secondi
+// durata di una semibreve in secondi (al tempo dello step, se il brano cambia tempo)
+const wholeSec = (st) => 240 / ((st && st.bpm) || S.bpm) / S.speed;
 
 // ---------- tastiera ----------
 const kb = new Keyboard($('#keyboard'), (m) => onNoteOn(m, 'touch'), (m) => onNoteOff(m, 'touch'));
@@ -161,7 +162,7 @@ document.addEventListener('keydown', unlockAudio, { once: true });
  * e volume della mano. st = step a cui appartengono (per leggere dinamiche e pedale).
  */
 function playGroup(notes, st) {
-  const W = wholeSec();
+  const W = wholeSec(st);
   const ex = S.exprOn && S.expr && st ? S.expr : null;
   const t = st ? (st.ots ?? st.ts) : 0;
   const pEnd = ex ? ex.pedalEnd(t) : null;
@@ -250,7 +251,7 @@ async function loadScore(content, label, opts = {}) {
     S.picking = null;
     rebuild();
     // tempo: prima quello stampato sullo spartito (♩ = 55), poi quello di riproduzione salvato nel file
-    S.bpm = (xml && printedBpm(xml)) || getBpm(osmd);
+    S.bpm = (xml && printedBpm(xml)) || getBpm(osmd); // tempo di partenza (i cambi sono negli step)
     const title = osmd.Sheet?.TitleString || label || 'Spartito';
     $('#pieceTitle').textContent = title + (S.transpose ? ` (${S.transpose > 0 ? '+' : '−'}${Math.abs(S.transpose)})` : '');
     document.title = `${title} · Piano Spartiti`;
@@ -306,6 +307,15 @@ function printedBpm(xml) {
 function rebuild() {
   let { steps, staffCount } = extractSteps(S.osmd, chordsActive() ? S.chordEvents : null);
   steps.forEach((st) => { st.ots = st.ts; }); // istante nello spartito (non cambia con i ritornelli)
+  // cambi di tempo (♩ = 69 … ♩ = 150): ogni step porta il suo
+  const tm = S.exprRaw ? tempoMap(S.exprRaw, mStart) : [];
+  if (tm.length) {
+    let k = -1;
+    steps.forEach((st) => {
+      while (k + 1 < tm.length && tm[k + 1].t <= st.ts + 1e-6) k++;
+      st.bpm = k >= 0 ? tm[k].bpm : tm[0].bpm;
+    });
+  }
   applyFingers(steps);
   S.expr = S.exprRaw ? buildExpression(S.exprRaw, mStart) : null;
   // ritornelli, finali di 1ª/2ª volta, D.C., D.S.: gli step seguono l'ordine di esecuzione
@@ -523,7 +533,7 @@ function showStep(i) {
   });
   view.clear();
   const shown = [];
-  const strikeMs = Math.max(140, Math.min(320, st.dt * wholeSec() * 700));
+  const strikeMs = Math.max(140, Math.min(320, st.dt * wholeSec(st) * 700));
   st.notes.forEach((n) => {
     if (n.tieCont || !visible(n)) return;
     view.highlight(n.midi, n.hand || 'R', S.showFing ? n.finger : null, isAccomp(n));
@@ -539,7 +549,7 @@ function showStep(i) {
   view.reveal(shown);
   // mani del pianista: ogni dito sul suo tasto (anche le note legate restano tenute)
   const hn = handNotes(i);
-  const hopts = { dur: st.dt * wholeSec() * 1000, nums: S.showFing, show: { R: visible({ hand: 'R' }), L: visible({ hand: 'L' }) } };
+  const hopts = { dur: st.dt * wholeSec(st) * 1000, nums: S.showFing, show: { R: visible({ hand: 'R' }), L: visible({ hand: 'L' }) } };
   hands.update(hn, hopts);
   if (p3d) {
     p3d.updateHands(hn, hopts);
@@ -664,7 +674,7 @@ function countIn(i, then) {
   const st = S.steps[i];
   const beat = beatLen(st.m);
   const n = Math.max(2, Math.min(12, Math.round(nominalLen(st.m) / beat)));
-  const sec = beat * wholeSec();
+  const sec = beat * wholeSec(st);
   for (let k = 0; k < n; k++) {
     metroClick(k * sec, k === 0);
     setTimeout(() => { if (S.playing) toast(`🥁 ${k + 1}`, Math.max(300, sec * 900)); }, k * sec * 1000);
@@ -698,7 +708,7 @@ function tick(i) {
       return;
     }
     tick(i + 1);
-  }, st.dt * wholeSec() * 1000);
+  }, st.dt * wholeSec(st) * 1000);
 }
 function stopPlay() {
   S.playing = false;
@@ -748,21 +758,26 @@ function startTimed() {
 }
 function timedBegin(from) {
   const { b } = range();
-  const W = wholeSec() * 1000;
-  const t0 = performance.now(), base = S.steps[from].ts;
+  const t0 = performance.now();
   const entries = [];
+  const times = new Map(); // istante previsto di ogni step (il tempo può cambiare nel brano)
+  let at = t0;
   for (let i = from; i <= b; i++) {
     const st = S.steps[i];
+    const W = wholeSec(st) * 1000;
+    times.set(i, at);
+    const t = at;
+    at += st.dt * W;
     const notes = st.notes.filter((n) => !n.tieCont && !n.grace && n.hand && practiced(n.hand));
     if (!notes.length) continue;
     const beatMs = beatLen(st.m) * W;
     entries.push({
-      i, t: t0 + (st.ts - base) * W, notes, expected: new Set(notes.map((n) => n.midi)), hit: new Map(), wrong: false,
+      i, t, W, notes, expected: new Set(notes.map((n) => n.midi)), hit: new Map(), wrong: false,
       tol: Math.max(90, Math.min(170, beatMs * 0.16)), // scarto accettato per essere "a tempo"
       win: Math.max(220, Math.min(480, beatMs * 0.5)), // oltre questo la nota non conta per quel punto
     });
   }
-  S.tp = { from, b, t0, base, W, entries, held: new Map() };
+  S.tp = { from, b, t0, times, entries, held: new Map() };
   timedTick(from);
 }
 function timedTick(i) {
@@ -776,11 +791,11 @@ function timedTick(i) {
   timedSweep(false);
   if (i >= tp.b) {
     const last = tp.entries[tp.entries.length - 1];
-    const wait = Math.max(st.dt * tp.W, last ? last.t + last.win - performance.now() : 0) + 60;
+    const wait = Math.max(st.dt * wholeSec(st) * 1000, last ? last.t + last.win - performance.now() : 0) + 60;
     S.timer = setTimeout(timedEnd, wait);
     return;
   }
-  const next = tp.t0 + (S.steps[i + 1].ts - tp.base) * tp.W;
+  const next = tp.times.get(i + 1);
   S.timer = setTimeout(() => timedTick(i + 1), Math.max(0, next - performance.now()));
 }
 function timedNote(midi, src) {
@@ -806,7 +821,7 @@ function timedNote(midi, src) {
     if (src === 'mic') best.mic = true;
     view.flash(midi, Math.abs(d) <= best.tol ? 'ok' : 'hit');
     const n = best.notes.find((x) => x.midi === bm);
-    if (src === 'midi' && n) tp.held.set(midi, { e: best, at: now, ms: n.dur * tp.W });
+    if (src === 'midi' && n) tp.held.set(midi, { e: best, at: now, ms: n.dur * best.W });
     return;
   }
   view.flash(midi, 'bad');
@@ -896,7 +911,7 @@ function enterStep(i) {
     // nessuna nota da suonare per l'utente: l'app suona l'accompagnamento e prosegue
     if (S.accomp && acc.length) {
       playGroup(acc, st);
-      S.timer = setTimeout(() => enterStep(i + 1), st.dt * wholeSec() * 1000);
+      S.timer = setTimeout(() => enterStep(i + 1), st.dt * wholeSec(st) * 1000);
     } else {
       S.timer = setTimeout(() => enterStep(i + 1), 0);
     }
@@ -1360,7 +1375,7 @@ function scheduleClicks(st) {
   for (let n = 0; b < t1 - 1e-6 && n < 64; b += beat, n++) {
     const rel = (b - st.mt) / len;
     const accent = !pickup && Math.abs(rel - Math.round(rel)) < 1e-4;
-    metroClick((b - t0) * wholeSec(), accent);
+    metroClick((b - t0) * wholeSec(st), accent);
   }
 }
 function syncMetroBtn() { $('#btnMetro').classList.toggle('on', S.metro); }
