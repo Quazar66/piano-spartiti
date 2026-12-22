@@ -249,7 +249,8 @@ async function loadScore(content, label, opts = {}) {
     S.sel = null;
     S.picking = null;
     rebuild();
-    S.bpm = getBpm(osmd);
+    // tempo: prima quello stampato sullo spartito (♩ = 55), poi quello di riproduzione salvato nel file
+    S.bpm = (xml && printedBpm(xml)) || getBpm(osmd);
     const title = osmd.Sheet?.TitleString || label || 'Spartito';
     $('#pieceTitle').textContent = title + (S.transpose ? ` (${S.transpose > 0 ? '+' : '−'}${Math.abs(S.transpose)})` : '');
     document.title = `${title} · Piano Spartiti`;
@@ -279,6 +280,26 @@ async function loadScore(content, label, opts = {}) {
   } finally {
     $('#loading').hidden = true;
   }
+}
+
+/**
+ * Tempo iniziale scritto sullo spartito (indicazione metronomica), in semiminime al minuto.
+ * Alcuni programmi salvano anche un tempo di riproduzione diverso da quello stampato: vale quello stampato.
+ */
+function printedBpm(xml) {
+  try {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const m = doc.querySelector('part metronome');
+    if (!m) return null;
+    const unit = m.querySelector('beat-unit')?.textContent.trim();
+    const pm = parseFloat(m.querySelector('per-minute')?.textContent);
+    const UNIT = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, breve: 8 };
+    if (!unit || !(pm > 0) || !UNIT[unit]) return null;
+    const dots = m.querySelectorAll('beat-unit-dot').length;
+    const q = UNIT[unit] * (dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1);
+    const bpm = pm * q;
+    return bpm > 10 && bpm < 400 ? bpm : null;
+  } catch (e) { return null; }
 }
 
 /** Ricava gli step dallo spartito renderizzato (anche dopo un nuovo render). */
