@@ -47,6 +47,7 @@ export function extractSteps(osmd, chordEvents = null) {
     const notes = [];
     for (const ve of it.CurrentVoiceEntries || []) {
       const staffId = ve.ParentSourceStaffEntry?.ParentStaff?.idInMusicSheet ?? 0;
+      const voice = ve.ParentVoice?.VoiceId ?? null;
       // articolazioni: accento (0-5), staccato/staccatissimo/spiccato (6-8)
       const arts = (ve.Articulations || []).map((a) => a?.articulationEnum);
       const accent = arts.some((a) => a >= 0 && a <= 5);
@@ -61,7 +62,7 @@ export function extractSteps(osmd, chordEvents = null) {
           else if (n.NoteTie.Duration) dur = n.NoteTie.Duration.RealValue;
         }
         const midi = pitchToMidi(n.Pitch);
-        notes.push({ midi, name: pitchName(n.Pitch, midi), staffId, hand: null, dur, tieCont, finger: null, gnote: gmap.get(n) || null, grace: !!ve.IsGrace, accent, stacc });
+        notes.push({ midi, name: pitchName(n.Pitch, midi), staffId, hand: null, dur, tieCont, finger: null, gnote: gmap.get(n) || null, grace: !!ve.IsGrace, accent, stacc, voice });
       }
     }
     const mi = typeof it.CurrentMeasureIndex === 'number' ? it.CurrentMeasureIndex : null;
@@ -76,6 +77,7 @@ export function extractSteps(osmd, chordEvents = null) {
   if (ordered[0] !== undefined) handOf.set(ordered[0], 'R');
   if (ordered[1] !== undefined) handOf.set(ordered[1], 'L');
   steps.forEach((s) => s.notes.forEach((n) => (n.hand = handOf.get(n.staffId) || null)));
+  crossStaffHands(steps, ordered);
 
   // Sigle degli accordi -> note della mano sinistra
   let chordCount = 0;
@@ -85,6 +87,28 @@ export function extractSteps(osmd, chordEvents = null) {
   steps.forEach((s) => { if (s.m == null) s.m = measureIndexAt(osmd, s.ts); });
   computeDt(steps);
   return finish(steps, ordered, chordCount);
+}
+
+/**
+ * Note scritte "a cavallo" dei due righi (cross-staff): una voce della mano destra può scendere
+ * sul rigo di sotto (es. le terzine del Chiaro di luna) e viceversa. In questi casi la mano la dice
+ * la voce, non il rigo. Si usa la convenzione di MuseScore e di molti programmi: voci 1-4 nel rigo
+ * superiore, 5-8 in quello inferiore, applicata solo se lo spartito la segue davvero.
+ */
+function crossStaffHands(steps, ordered) {
+  if (ordered.length !== 2) return;
+  const [top, bot] = ordered;
+  let ok = 0, cross = 0, other = 0;
+  steps.forEach((s) => s.notes.forEach((n) => {
+    if (n.voice == null || n.voice < 1 || n.voice > 8) { other++; return; }
+    const home = n.voice <= 4 ? top : bot;
+    if (n.staffId === home) ok++; else cross++;
+  }));
+  // la convenzione deve valere per quasi tutte le note: le eccezioni sono le note scavalcate
+  if (!cross || other > ok * 0.05 || cross > (ok + cross) * 0.35) return;
+  steps.forEach((s) => s.notes.forEach((n) => {
+    if (n.voice >= 1 && n.voice <= 8) n.hand = n.voice <= 4 ? 'R' : 'L';
+  }));
 }
 
 /** Battuta che contiene l'istante ts (in semibrevi). */
