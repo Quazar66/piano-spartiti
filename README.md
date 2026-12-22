@@ -10,6 +10,8 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Scelta delle mani**: entrambe / solo destra / solo sinistra, con opzione “l'app suona l'altra mano”.
 - **Ascolto**: esecuzione nota per nota con cursore, note colorate, pianoforte campionato (Salamander via Tone.js,
   con sintetizzatore di riserva), velocità 5–200 %, avanti / indietro / ricomincia.
+- **Partenza da un punto qualsiasi**: tocca una nota sullo spartito. In Ascolto, se sta suonando salta lì e prosegue,
+  altrimenti si posiziona lì e ▶ parte da quel punto; in Esercizio si riprende da quella nota.
 - **Sezione da ripetere** (pulsante 🔁 Sezione): si tocca la prima e l'ultima battuta sullo spartito e la porzione
   viene evidenziata in verde. In Ascolto, a fine sezione la riproduzione si ferma e torna all'inizio della sezione;
   con il pulsante 🔂 Ripeti (ripetizione automatica) riparte invece da capo in loop. Vale anche per il brano intero. In Esercizio, finita la sezione, l'app mostra la

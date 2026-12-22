@@ -1291,6 +1291,73 @@ $('#score').addEventListener('click', (e) => {
     : `🔁 Battute ${selLabel()}: premi ▶ per ascoltarle${S.loop ? ' in ripetizione' : ''}`, 3500);
 });
 
+// ---------- partenza dal punto toccato sullo spartito ----------
+/** Step più vicino al punto toccato (battuta, poi posizione orizzontale delle note). */
+function stepAt(clientX, clientY) {
+  const m = measureAt(clientX, clientY);
+  if (m < 0) return -1;
+  const idx = [];
+  S.steps.forEach((st, i) => { if (st.m === m) idx.push(i); });
+  if (!idx.length) return -1;
+  // con i ritornelli la battuta si suona più volte: si sceglie il passaggio più vicino a dove si è
+  const passes = [...new Set(idx.map((i) => S.steps[i].pass || 1))];
+  let pass = passes[0], best = Infinity;
+  for (const p of passes) {
+    const d = Math.min(...idx.filter((i) => (S.steps[i].pass || 1) === p).map((i) => Math.abs(i - S.idx)));
+    if (d < best) { best = d; pass = p; }
+  }
+  const cand = idx.filter((i) => (S.steps[i].pass || 1) === pass);
+  const rect = measureRects()[m];
+  const rr = $('#score').getBoundingClientRect();
+  const len = mLenReal(m) || 1;
+  let j = cand[0], bestD = Infinity;
+  for (const i of cand) {
+    const st = S.steps[i];
+    let x = null;
+    for (const n of st.notes) {
+      const g = n.gnote?.getSVGGElement?.();
+      if (!g) continue;
+      const r = g.getBoundingClientRect();
+      if (r.width) { x = r.left + r.width / 2; break; }
+    }
+    // step senza note disegnate (pause, accordi delle sigle): posizione proporzionale nella battuta
+    if (x == null && rect) x = rr.left + rect.left + rect.width * (0.08 + 0.88 * ((st.ots ?? st.ts) - mStart(m)) / len);
+    if (x == null) continue;
+    const d = Math.abs(x - clientX) + (st.notes.some((n) => !n.tieCont && visible(n)) ? 0 : 12); // meglio uno step con note
+    if (d < bestD) { bestD = d; j = i; }
+  }
+  return j;
+}
+$('#score').addEventListener('click', (e) => {
+  // e.defaultPrevented: il tocco è già servito a scegliere la sezione
+  if (e.defaultPrevented || S.picking || !S.loaded || S.pdf) return;
+  if (window.getSelection && String(window.getSelection())) return;
+  const j = stepAt(e.clientX, e.clientY);
+  if (j < 0) return;
+  const { a, b } = range();
+  if (j < a || j > b) {
+    toast(`🔁 Sei fuori dalla sezione (battute ${selLabel()}): tocca ✕ su "Batt. ${selLabel()}" per partire da qui`, 3500);
+    return;
+  }
+  const num = mNum(S.steps[j].m);
+  if (S.mode === 'practice') {
+    if (S.timed) { stopPlay(); showStep(j); toast(`⏱ Da battuta ${num}: premi ▶ per partire`, 2500); }
+    else { enterStep(j); toast(`🎯 Si riprende da battuta ${num}`, 2000); }
+    return;
+  }
+  if (S.playing) {
+    // in ascolto: si salta lì e si continua a suonare
+    clearTimeout(S.timer);
+    stopClicks();
+    stopAll();
+    tick(j);
+    return;
+  }
+  showStep(j);
+  soundStep(S.steps[j]);
+  toast(`▶ Da battuta ${num}: premi ▶ per suonare da qui`, 2500);
+});
+
 /** Fine della sezione in modalità Esercizio. */
 function sectionDone() {
   S.waiting = null;
