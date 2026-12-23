@@ -48,15 +48,15 @@ export async function initAudio() {
 export function isAudioReady() { return !!(sampler || synth); }
 
 /** Suona una o più note MIDI per `dur` secondi. */
-export function playNotes(midis, dur = 0.6, velocity = 0.8) {
+export function playNotes(midis, dur = 0.6, velocity = 0.8, delay = 0) {
   const inst = sampler || synth;
   if (!inst || !midis.length) return;
   if (Tone.context.state !== 'running') Tone.start();
   const names = midis.map((m) => Tone.Frequency(m, 'midi').toNote());
   const now = performance.now();
-  midis.forEach((m) => recent.set(m, now + dur * 1000));
+  midis.forEach((m) => recent.set(m, now + (delay + dur) * 1000));
   try {
-    inst.triggerAttackRelease(names, Math.max(0.12, dur), Tone.now() + 0.01, velocity);
+    inst.triggerAttackRelease(names, Math.max(0.12, dur), Tone.now() + 0.01 + delay, velocity);
   } catch (e) { /* nota fuori estensione */ }
 }
 

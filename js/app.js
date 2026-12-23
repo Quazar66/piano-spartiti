@@ -167,6 +167,9 @@ function playGroup(notes, st) {
   const t = st ? (st.ots ?? st.ts) : 0;
   const pEnd = ex ? ex.pedalEnd(t) : null;
   const base = ex && ex.hasDyn ? Math.min(1, ex.velocity(t) * 1.15) : 0.8;
+  // abbellimenti: suonati appena prima della nota principale, che slitta di poco
+  const hasGrace = notes.some((n) => n.grace) && notes.some((n) => !n.grace);
+  const gd = hasGrace ? Math.min(0.09, ((st?.dt ?? 0.25) * W) / 3) : 0;
   // raggruppa per durata e intensità per suonare insieme le note dell'accordo
   const groups = new Map();
   notes.forEach((n) => {
@@ -175,13 +178,15 @@ function playGroup(notes, st) {
     let dur = n.dur;
     if (ex && n.stacc) dur *= 0.45;
     if (pEnd != null) dur = Math.max(dur, pEnd - t); // pedale abbassato: la nota risuona fino al rilascio
-    const d = Math.min(n.chord ? 16 : pEnd != null ? 10 : 6, dur * W);
-    const v = Math.min(1, base + (ex && n.accent ? 0.14 : 0)) * Math.pow(hv, 1.5);
-    const k = d.toFixed(3) + '|' + v.toFixed(3);
-    if (!groups.has(k)) groups.set(k, { d, v, midis: [] });
+    const grace = hasGrace && n.grace;
+    const d = grace ? Math.min(0.12, gd * 1.4) : Math.min(n.chord ? 16 : pEnd != null ? 10 : 6, dur * W);
+    const v = Math.min(1, base + (ex && n.accent ? 0.14 : 0)) * Math.pow(hv, 1.5) * (grace ? 0.85 : 1);
+    const delay = hasGrace && !n.grace ? gd : 0;
+    const k = d.toFixed(3) + '|' + v.toFixed(3) + '|' + delay;
+    if (!groups.has(k)) groups.set(k, { d, v, delay, midis: [] });
     groups.get(k).midis.push(n.midi);
   });
-  groups.forEach((g) => playNotes(g.midis, g.d, g.v));
+  groups.forEach((g) => playNotes(g.midis, g.d, g.v, g.delay));
 }
 
 // ---------- caricamento ----------

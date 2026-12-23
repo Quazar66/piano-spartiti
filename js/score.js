@@ -149,6 +149,15 @@ function finish(steps, ordered, chordCount) {
     if (!n.tieCont) lastFinger.set(key, n.finger);
     else n.finger = lastFinger.get(key) ?? null;
   }));
+  // abbellimenti (acciaccature, appoggiature): il dito accanto a quello della nota principale
+  steps.forEach((s) => s.notes.forEach((g) => {
+    if (!g.grace || !g.hand || g.finger) return;
+    const mains = s.notes.filter((n) => !n.grace && !n.tieCont && n.hand === g.hand && n.finger);
+    if (!mains.length) return;
+    const m = mains.reduce((a, b) => (Math.abs(b.midi - g.midi) < Math.abs(a.midi - g.midi) ? b : a));
+    const dir = Math.sign(g.midi - m.midi) * (g.hand === 'R' ? 1 : -1); // mano sinistra: verso l'acuto il dito scende
+    g.finger = Math.max(1, Math.min(5, m.finger + dir));
+  }));
 
   return { steps, staffCount: chordCount ? Math.max(2, ordered.length) : ordered.length, chordCount };
 }
