@@ -11,7 +11,7 @@ const SPAN = {
   '2-3': [1, 1, 1, 2, 3, 5],
   '2-4': [1, 1, 3, 4, 5, 7],
   '2-5': [2, 2, 5, 6, 8, 10],
-  '3-4': [1, 1, 1, 2, 2, 4],
+  '3-4': [1, 1, 1, 2, 3, 4],
   '3-5': [1, 1, 3, 4, 5, 7],
   '4-5': [1, 1, 1, 2, 3, 5],
 };
@@ -114,6 +114,9 @@ function transitionCost(prevNotes, prevF, nextNotes, nextF, hand) {
     for (let j = 0; j < nextNotes.length; j++) {
       const dist = Math.abs(prevNotes[i] - nextNotes[j]);
       if (prevF[i] === nextF[j] && dist > 2) same += 0.3 * (dist - 2);
+      // melodia che parte da un accordo (o vi arriva): lo stesso dito su due note diverse vicine
+      // spezza il legato
+      else if (prevF[i] === nextF[j] && dist > 0 && (prevNotes.length === 1 || nextNotes.length === 1)) same += 5 + dist;
     }
   }
   const move = Math.abs(a - b);
@@ -129,13 +132,35 @@ function anchor(notes, fingers, hand) {
 }
 
 /**
- * Calcola la diteggiatura per una sequenza di eventi di una mano.
- * events: array di array di oggetti nota {midi, ...}. Imposta nota.finger.
+ * Note tenute: un dito che tiene premuta una nota non può suonarne un'altra, e le dita
+ * devono restare nell'ordine dei tasti (non si scavalca un dito che tiene giù un tasto).
+ * held: [{midi, finger}] ancora in suono; notes/fingers: il nuovo evento.
  */
-export function assignFingering(events, hand) {
+function heldCost(held, notes, fingers, hand) {
+  let c = 0;
+  for (let j = 0; j < notes.length; j++) {
+    const f = fingers[j], m = notes[j];
+    for (const h of held) {
+      if (h.midi === m) continue; // la stessa nota ribattuta: il tasto viene rilasciato
+      if (h.finger === f) { c += 60; continue; }
+      const order = hand === 'R' ? (f < h.finger) === (m < h.midi) : (f < h.finger) === (m > h.midi);
+      if (!order) c += 40;
+      else c += 0.5 * pairCost(f, m, h.finger, h.midi, hand, false);
+    }
+  }
+  return c;
+}
+
+/**
+ * Calcola la diteggiatura per una sequenza di eventi di una mano.
+ * events: array di array di oggetti nota {midi, dur, ...}; times: istante di ogni evento
+ * (in semibrevi), per sapere quali note sono ancora tenute. Imposta nota.finger.
+ */
+export function assignFingering(events, hand, times = null) {
   // Spezza la sequenza nei punti di pausa lunga non serve: Viterbi globale.
-  const evs = events
-    .map((ns) => {
+  const items = events.map((ns, i) => ({ ns, t: times ? times[i] : null }));
+  const evs = items
+    .map(({ ns }) => {
       let sorted = ns.slice().sort((a, b) => a.midi - b.midi);
       // rimuove doppioni della stessa altezza
       sorted = sorted.filter((n, i) => i === 0 || n.midi !== sorted[i - 1].midi);
@@ -144,8 +169,9 @@ export function assignFingering(events, hand) {
         sorted = [sorted[0], ...sorted.slice(1, 4), sorted[sorted.length - 1]];
       }
       return sorted;
-    })
-    .filter((ns) => ns.length);
+    });
+  const T = items.map((x) => x.t).filter((_, i) => evs[i].length);
+  for (let i = evs.length - 1; i >= 0; i--) if (!evs[i].length) evs.splice(i, 1);
   if (!evs.length) return;
 
   const layers = evs.map((ns) => statesFor(ns.map((n) => n.midi), hand));
@@ -155,10 +181,32 @@ export function assignFingering(events, hand) {
   for (let t = 1; t < layers.length; t++) {
     const prevNotes = evs[t - 1].map((n) => n.midi);
     const nextNotes = evs[t].map((n) => n.midi);
+    // eventi precedenti con note ancora in suono a questo istante
+    const heldFrom = [];
+    if (T.length === evs.length && T[t] != null) {
+      for (let k = t - 1; k >= 0 && k >= t - 24 && T[t] - T[k] < 4; k--) {
+        if (evs[k].some((n) => T[k] + (n.dur || 0) > T[t] + 1e-6)) heldFrom.push(k);
+      }
+    }
+    // per ogni stato precedente: dita delle note tenute lungo il suo percorso migliore
+    const heldOf = heldFrom.length ? layers[t - 1].map((_, i) => {
+      const held = [];
+      let idx = i;
+      const lo = heldFrom[heldFrom.length - 1];
+      for (let k = t - 1; k >= lo; k--) {
+        if (heldFrom.includes(k)) {
+          const fs = layers[k][idx].fingers;
+          evs[k].forEach((n, q) => { if (T[k] + (n.dur || 0) > T[t] + 1e-6) held.push({ midi: n.midi, finger: fs[q] }); });
+        }
+        if (k > 0) idx = back[k][idx];
+      }
+      return held;
+    }) : null;
     layers[t].forEach((s, j) => {
       let bv = Infinity, bi = 0;
       layers[t - 1].forEach((p, i) => {
-        const v = best[t - 1][i] + transitionCost(prevNotes, p.fingers, nextNotes, s.fingers, hand);
+        let v = best[t - 1][i] + transitionCost(prevNotes, p.fingers, nextNotes, s.fingers, hand);
+        if (heldOf && heldOf[i].length) v += heldCost(heldOf[i], nextNotes, s.fingers, hand);
         if (v < bv) { bv = v; bi = i; }
       });
       best[t][j] = bv + s.cost;

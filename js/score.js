@@ -137,10 +137,12 @@ function finish(steps, ordered, chordCount) {
 
   // Diteggiatura per ogni mano
   for (const hand of ['R', 'L']) {
-    const events = steps
-      .map((s) => s.notes.filter((n) => n.hand === hand && !n.tieCont && !n.grace))
-      .filter((ns) => ns.length);
-    assignFingering(events, hand);
+    const events = [], times = [];
+    steps.forEach((s) => {
+      const ns = s.notes.filter((n) => n.hand === hand && !n.tieCont && !n.grace);
+      if (ns.length) { events.push(ns); times.push(s.ts); }
+    });
+    assignFingering(events, hand, times);
   }
   // Le note legate di continuazione ereditano il dito della nota iniziale
   const lastFinger = new Map();
