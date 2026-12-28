@@ -382,7 +382,8 @@ body:not(.picking) #score svg { cursor: pointer; }
   #btnLoop .t, #btnMetro .t, #btnTimed .t, #btnProg .t { display: none; }
 }
 @media (min-aspect-ratio: 5/4) and (min-height: 501px) and (max-height: 1050px) {
-  #piano3d { height: clamp(160px, 27vh, 270px); }
+  /* sugli schermi molto larghi un po' più alta, perché la tastiera intera riempia la larghezza */
+  #piano3d { height: clamp(160px, max(27vh, min(100vw / 7, 32vh)), 300px); }
   #controls { padding: 4px 10px; gap: 6px 10px; }
   #fingerPanel { padding: 4px 10px; }
 }

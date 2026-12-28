@@ -578,7 +578,8 @@ export class Piano3D {
       goalX = ((a ?? 0) + (b ?? 0)) / 2;
     }
     const half = this.viewW / 2;
-    goalX = clamp(goalX, -this.totalW / 2 + half - 0.03, this.totalW / 2 - half + 0.03);
+    // schermo più largo della tastiera intera: resta centrata (prima finiva tutta a sinistra)
+    goalX = half >= this.totalW / 2 ? 0 : clamp(goalX, -this.totalW / 2 + half - 0.03, this.totalW / 2 - half + 0.03);
     const ncx = this.cx + (goalX - this.cx) * (1 - Math.exp(-dt / 0.35));
     if (Math.abs(ncx - this.cx) > 1e-5) moving = true;
     this.cx = ncx;
@@ -676,7 +677,10 @@ export class Piano3D {
     let D = viewW / (2 * t * a);
     // profondità inquadrata: tastiera + dita/dorso della mano, non di più
     const dOf = (d) => d * Math.sin(elev) / (2 * t);
-    D = clamp(D, dOf(0.23), dOf(0.33));
+    // schermi molto larghi e bassi: pur di riempire la larghezza con la tastiera intera,
+    // si accetta di tagliare un po' il dorso delle mani
+    const minDepth = viewW >= this.totalW ? 0.185 : 0.23;
+    D = clamp(D, dOf(minDepth), dOf(0.33));
     this.viewW = 2 * D * t * a;
     const vis = 2 * D * t / Math.sin(elev);           // profondità visibile sul piano dei tasti
     const top = -WL - 0.018;                           // bordo superiore: subito dietro i tasti
