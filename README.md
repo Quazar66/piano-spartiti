@@ -26,6 +26,8 @@ Solo HTML + JavaScript, nessuna compilazione.
   nel browser con velocità, sezione, scelta delle mani e storico degli esercizi (ultimo e miglior risultato, andamento).
   Riaprendolo si riprende da dove si era rimasti. Con **💾 Salva copia** si scarica un file con tutta la libreria,
   che si può **📥 Ripristinare** su un altro dispositivo o browser.
+- **🏠 Inizio**: torna alla schermata iniziale (aprire o convertire un altro spartito) senza perdere il brano:
+  con **▶ Torna a…** si riprende dal punto in cui eri.
 - **Schermo sempre acceso** mentre uno spartito è aperto (quando il browser lo consente).
 - **Esercizio a tempo** (⏱ A tempo, in Esercizio): premi ▶, dopo una battuta di attacco lo spartito scorre alla velocità
   scelta e tu suoni insieme. Verde = nota giusta e a tempo, arancione = fuori tempo (in anticipo, in ritardo o, con il

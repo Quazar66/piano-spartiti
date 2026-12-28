@@ -426,6 +426,60 @@ $('#btnOpenConverted').addEventListener('click', () => {
   $('#convertDialog').close();
   $('#fileInput').click();
 });
+$('#btnConvertHome').addEventListener('click', () => {
+  $('#btnPdfSave').hidden = true;
+  $('#convertDialog').showModal();
+});
+
+// ---------- ritorno alla schermata iniziale ----------
+// Il brano aperto resta in memoria: dalla schermata iniziale si può tornarci dov'eri.
+const HOME_HIDE = ['#scoreWrap', '#controls', '#keyboard', '#legend', '#fingerPanel', '#chordNow', '#pdfView', '#pdfBar'];
+function goHome() {
+  if ($('#welcome').hidden === false) return;
+  stopPlay();
+  clearTimeout(S.timer);
+  S.waiting = null;
+  const wasPdf = S.pdf;
+  S.home = wasPdf ? (S.pdfFile ? { pdf: true, title: $('#pieceTitle').textContent } : null)
+    : (S.loaded ? { title: $('#pieceTitle').textContent, idx: S.idx } : null);
+  if (wasPdf) exitPdf();
+  S.loaded = false; // niente note dal pianoforte/microfono mentre sei nel menu
+  HOME_HIDE.forEach((s) => ($(s).hidden = true));
+  document.body.classList.remove('v3d');
+  view.clear?.();
+  $('#welcome').hidden = false;
+  $('#btnHome').hidden = true;
+  $('#btnHands').disabled = true;
+  $('#pieceTitle').textContent = 'Piano Spartiti';
+  document.title = 'Piano Spartiti';
+  $('#resume').hidden = !S.home;
+  if (S.home) $('#resumeTitle').textContent = S.home.title;
+  renderRecent();
+  $('#main').scrollTop = 0;
+}
+async function resumePiece() {
+  const h = S.home;
+  if (!h) return;
+  if (h.pdf) { loadPdf(await S.pdfFile.blob.arrayBuffer(), S.pdfFile.name.replace(/\.pdf$/i, '')); return; }
+  $('#welcome').hidden = true;
+  ['#scoreWrap', '#controls', '#keyboard', '#legend'].forEach((s) => ($(s).hidden = false));
+  $('#pieceTitle').textContent = h.title;
+  document.title = `${h.title} · Piano Spartiti`;
+  $('#btnHands').disabled = S.staffCount < 2;
+  S.loaded = true;
+  syncView();
+  syncHandView();
+  kb.layout();
+  S.idx = h.idx || 0;
+  if (S.mode === 'practice') startPractice(); else showStep(S.idx);
+}
+$('#btnHome').addEventListener('click', goHome);
+$('.brand').addEventListener('click', () => { if (S.loaded || S.pdf) goHome(); });
+$('#btnResume').addEventListener('click', resumePiece);
+// il pulsante 🏠 compare quando c'è uno spartito aperto
+new MutationObserver(() => { $('#btnHome').hidden = !$('#welcome').hidden; })
+  .observe($('#welcome'), { attributes: true, attributeFilter: ['hidden'] });
+
 document.querySelectorAll('.howto').forEach((a) => a.addEventListener('click', (e) => {
   e.preventDefault();
   $('#convertDialog').showModal();

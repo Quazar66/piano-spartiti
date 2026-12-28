@@ -24,6 +24,7 @@
       <span id="pieceTitle">Piano Spartiti</span>
     </div>
     <nav class="tools">
+      <button class="btn" id="btnHome" title="Torna alla schermata iniziale (per aprire o convertire un altro spartito)" hidden>🏠 <span class="t">Inizio</span></button>
       <label class="btn" title="Apri uno spartito MusicXML, .mxl o PDF">📂 <span class="t">Apri</span>
         <input type="file" id="fileInput" accept=".xml,.musicxml,.mxl,.pdf,application/pdf,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,text/xml" hidden>
       </label>
@@ -50,6 +51,10 @@
           <input type="file" id="fileInput2" accept=".xml,.musicxml,.mxl,.pdf,application/pdf" hidden>
         </label>
         <button class="btn big" id="btnExample2">🎼 Inno alla gioia</button>
+        <button class="btn big" id="btnConvertHome" title="Trasforma uno spartito PDF in MusicXML per ascoltarlo ed esercitarti">🔄 Converti un PDF</button>
+      </div>
+      <div id="resume" hidden>
+        <button class="btn big primary" id="btnResume">▶ Torna a <b id="resumeTitle"></b></button>
       </div>
       <div id="recent" hidden>
         <h2>📚 Brani recenti</h2>

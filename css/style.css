@@ -388,3 +388,6 @@ body:not(.picking) #score svg { cursor: pointer; }
   #fingerPanel { padding: 4px 10px; }
 }
 .lib-msg { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: #e8f1ff; font-size: 14px; }
+body:has(#welcome[hidden]) .brand { cursor: pointer; }
+#resume { margin: 14px 0 4px; }
+#resume b { max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
