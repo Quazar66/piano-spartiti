@@ -150,7 +150,8 @@ function syncView() {
 
 // ---------- audio ----------
 onAudioStatus((s) => {
-  $('#audioStatus').textContent = s === 'piano' ? '🎹 Pianoforte' : '🔈 Sintetizzatore';
+  $('#audioStatus').innerHTML = s === 'piano' ? '🎹 <span class="t">Pianoforte</span>' : '🔈 <span class="t">Sintetizzatore</span>';
+  $('#audioStatus').title = s === 'piano' ? 'Suono: pianoforte campionato' : 'Suono: sintetizzatore (il pianoforte si carica con la connessione)';
   if (s === 'piano') toast('Suono di pianoforte pronto');
 });
 const unlockAudio = () => initAudio();
@@ -1017,7 +1018,11 @@ document.addEventListener('keydown', (e) => {
   if (e.repeat || e.target.closest('input, dialog') || e.ctrlKey || e.metaKey) return;
   if (S.pdf && (e.key === 'PageDown' || e.key === 'ArrowDown' && e.altKey)) { e.preventDefault(); pdfView.turn(1); return; }
   if (S.pdf && (e.key === 'PageUp' || e.key === 'ArrowUp' && e.altKey)) { e.preventDefault(); pdfView.turn(-1); return; }
-  if (e.code === 'Space' && S.loaded) { e.preventDefault(); $('#btnPlay').click(); return; }
+  if (e.code === 'Space' && S.loaded) { e.preventDefault(); if (!$('#btnPlay').hidden && !$('#btnPlay').disabled) $('#btnPlay').click(); return; }
+  if (S.loaded && !e.altKey && !e.shiftKey) {
+    const go = { ArrowLeft: '#btnPrev', ArrowRight: '#btnNext', Home: '#btnRestart' }[e.key];
+    if (go) { e.preventDefault(); $(go).click(); return; }
+  }
   const k = PC_KEYS.indexOf(e.key.toLowerCase());
   if (k >= 0 && (S.loaded || S.pdf)) onNoteOn(60 + k, 'touch');
 });
@@ -1590,8 +1595,48 @@ async function libAction(e) {
 }
 $('#libList').addEventListener('click', libAction);
 $('#recentList').addEventListener('click', libAction);
+// copia di sicurezza della libreria (file .json) e ripristino
+// (il messaggio va anche dentro la finestra, che altrimenti coprirebbe l'avviso)
+const libToast = (msg, ms) => { toast(msg, ms); const el = $('#libMsg'); el.textContent = msg; el.hidden = false; };
+$('#libExport').addEventListener('click', async () => {
+  try {
+    const all = await libAll();
+    if (!all.length) { libToast('La libreria è vuota'); return; }
+    const blob = new Blob([JSON.stringify({ app: 'piano-spartiti', v: 1, saved: Date.now(), brani: all })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `piano-spartiti-libreria-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    libToast(`💾 Copia salvata: ${all.length} ${all.length === 1 ? 'brano' : 'brani'}`, 3500);
+  } catch (e) { libToast('Copia non riuscita: ' + e.message, 4000); }
+});
+$('#libImport').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    const list = (data && data.app === 'piano-spartiti' && Array.isArray(data.brani)) ? data.brani : null;
+    if (!list) throw new Error('il file non è una copia di Piano Spartiti');
+    let added = 0, updated = 0;
+    for (const r of list) {
+      if (!r || typeof r.id !== 'string' || typeof r.content !== 'string') continue;
+      const cur = await libGet(r.id);
+      if (cur && (cur.opened || 0) >= (r.opened || 0)) continue; // tiene la versione più recente
+      await libPut(r);
+      cur ? updated++ : added++;
+    }
+    renderLib($('#libList')); renderRecent();
+    libToast(added || updated ? `📥 Ripristinati: ${added} nuovi, ${updated} aggiornati` : '📥 Nessuna novità: la libreria era già aggiornata', 4000);
+  } catch (err) { libToast('Ripristino non riuscito: ' + err.message, 4500); }
+});
+// chiede al browser di non cancellare la libreria quando manca spazio
+if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {});
+
 $('#btnLib').addEventListener('click', async () => {
   await renderLib($('#libList'));
+  $('#libMsg').hidden = true;
   $('#libDialog').showModal();
 });
 renderRecent();
@@ -1915,3 +1960,15 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 
 // Supporto test/automazione: espone lo stato
 window.__piano = { S, onNoteOn, loadExample, setMode, get p3d() { return p3d; } };
+
+// ---------- schermo sempre acceso mentre si studia ----------
+// Con il pianoforte digitale o il microfono non si tocca lo schermo: senza questo
+// tablet e telefoni si spegnerebbero a metà brano.
+let wakeLock = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  if (!(S.loaded || S.pdf) || (wakeLock && !wakeLock.released)) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* non concesso: pazienza */ }
+}
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerdown', keepAwake, { passive: true });

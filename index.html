@@ -186,7 +186,15 @@
       <h2>📚 I tuoi brani</h2>
       <p class="hint">Gli spartiti che apri restano qui, salvati in questo browser, con la sezione, la velocità e i risultati degli esercizi.</p>
       <div class="lib-list" id="libList"></div>
-      <menu><button class="btn" value="close">Chiudi</button></menu>
+      <p class="lib-msg" id="libMsg" hidden></p>
+      <p class="hint">💾 La libreria vive solo in questo browser: salvane una copia per non perderla o per portarla su un altro dispositivo.</p>
+      <menu>
+        <button class="btn" type="button" id="libExport" title="Scarica un file con tutti i brani, le impostazioni e i risultati">💾 Salva copia</button>
+        <label class="btn" title="Ripristina i brani da un file di copia">📥 Ripristina
+          <input type="file" id="libImport" accept=".json,application/json" hidden>
+        </label>
+        <button class="btn" value="close">Chiudi</button>
+      </menu>
     </form>
   </dialog>
 

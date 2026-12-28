@@ -372,3 +372,18 @@ body.picking #scoreWrap { box-shadow: inset 0 0 0 3px #e2780a; }
 .expr-now .ped.on { color: #fff; background: #7c3aed; }
 /* lo spartito si tocca per partire da un punto */
 body:not(.picking) #score svg { cursor: pointer; }
+
+/* Schermi larghi ma bassi (portatile, tablet in orizzontale): più spazio allo spartito */
+@media (min-width: 641px) and (max-width: 1400px) {
+  .right .t { display: none; }
+  .right { gap: 5px; }
+}
+@media (min-width: 641px) and (max-width: 1100px) {
+  #btnLoop .t, #btnMetro .t, #btnTimed .t, #btnProg .t { display: none; }
+}
+@media (min-aspect-ratio: 5/4) and (min-height: 501px) and (max-height: 1050px) {
+  #piano3d { height: clamp(160px, 27vh, 270px); }
+  #controls { padding: 4px 10px; gap: 6px 10px; }
+  #fingerPanel { padding: 4px 10px; }
+}
+.lib-msg { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: #e8f1ff; font-size: 14px; }

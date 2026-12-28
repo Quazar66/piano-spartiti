@@ -24,7 +24,9 @@ Solo HTML + JavaScript, nessuna compilazione.
   la velocità sale del 5%; in Ascolto con 🔂 Ripeti sale del 5% a ogni giro, fino al 100%.
 - **Libreria dei brani** (📚 Libreria, e "Brani recenti" nella schermata iniziale): ogni spartito aperto resta salvato
   nel browser con velocità, sezione, scelta delle mani e storico degli esercizi (ultimo e miglior risultato, andamento).
-  Riaprendolo si riprende da dove si era rimasti.
+  Riaprendolo si riprende da dove si era rimasti. Con **💾 Salva copia** si scarica un file con tutta la libreria,
+  che si può **📥 Ripristinare** su un altro dispositivo o browser.
+- **Schermo sempre acceso** mentre uno spartito è aperto (quando il browser lo consente).
 - **Esercizio a tempo** (⏱ A tempo, in Esercizio): premi ▶, dopo una battuta di attacco lo spartito scorre alla velocità
   scelta e tu suoni insieme. Verde = nota giusta e a tempo, arancione = fuori tempo (in anticipo, in ritardo o, con il
   pianoforte MIDI, tenuta meno di metà del suo valore), rosso = sbagliata o mancata. Con 🥁 si sente anche il metronomo.
@@ -56,7 +58,7 @@ Solo HTML + JavaScript, nessuna compilazione.
 - **Diteggiatura automatica** (dita 1–5) per note e accordi, calcolata con un modello a costi in stile Parncutt
   (programmazione dinamica sulle distanze tra coppie di dita); mostrata sui tasti e nel pannello “MD / MS”.
 - **Ingressi**: pianoforte digitale via **Web MIDI** (avviso quando lo colleghi), **microfono** (una nota alla volta),
-  **tocco** sui tasti a schermo. Sul PC anche la tastiera del computer: `A W S E D F T G Y H U J K` = Do4…Do5, `Spazio` = play.
+  **tocco** sui tasti a schermo. Sul PC anche la tastiera del computer: `A W S E D F T G Y H U J K` = Do4…Do5, `Spazio` = play, `←` `→` = nota precedente/successiva, `Home` = dall'inizio.
 - **Esercizio**: l'app aspetta la nota/accordo giusto; se sbagli te lo ripropone (tasto evidenziato e suono
   di riferimento) finché non lo suoni correttamente, poi passa al successivo. Verde = giusto al primo colpo,
   rosso = giusto dopo uno o più errori; statistiche di precisione.
