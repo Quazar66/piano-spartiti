@@ -221,6 +221,25 @@ export function stripBadHarmony(xml, all = false) {
 }
 
 /**
+ * Toglie le indicazioni di ottava (8va / 8vb): in MusicXML le note sono già scritte all'altezza
+ * reale, quindi suono e note non cambiano; si disegnano solo con i tagli addizionali.
+ * Alcuni convertitori da PDF le mettono in punti che la libreria grafica non sa gestire.
+ */
+export function stripOctaveShifts(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror')) return null;
+  let n = 0;
+  doc.querySelectorAll('direction-type > octave-shift').forEach((o) => {
+    const dir = o.closest('direction');
+    const dt = o.parentElement;
+    dt.remove();
+    if (dir && !dir.querySelector('direction-type')) dir.remove();
+    n++;
+  });
+  return n ? new XMLSerializer().serializeToString(doc) : null;
+}
+
+/**
  * Versione "solo note" dello spartito, per quando la libreria grafica non riesce a disegnarlo
  * (succede con alcuni file prodotti dai convertitori da PDF): toglie sigle, indicazioni (8va,
  * pedale, forcelle, testi), legature di frase, abbellimenti grafici e testo del canto.

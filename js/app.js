@@ -7,7 +7,7 @@ import { Keyboard } from './keyboard.js';
 import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
-import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, simplifyForDisplay, parseChordName } from './chords.js';
+import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, stripOctaveShifts, simplifyForDisplay, parseChordName } from './chords.js';
 import { transposeXml, transposeLabel } from './transpose.js';
 import { readExpression, buildExpression, tempoMap } from './expression.js';
 
@@ -234,6 +234,8 @@ async function loadScore(content, label, opts = {}) {
     S.repMarks = xml ? readRepeatMarks(xml) : null;
     S.exprRaw = xml ? readExpression(xml) : null;
     // sigle non gestite da OSMD: vanno tolte prima di aprire lo spartito
+    // file senza titolo (es. convertiti da PDF): si usa il nome del file, invece di "Untitled Score"
+    if (xml && !xmlTitle(xml)) xml = withTitle(xml, prettyName(label)) || xml;
     const clean = xml && stripBadHarmony(xml);
     S.drawNote = '';
     const draw = async (src) => {
@@ -245,9 +247,19 @@ async function loadScore(content, label, opts = {}) {
     try {
       await draw(clean || xml || content);
     } catch (e) {
-      // seconda possibilità: spartito senza sigle (gli accordi restano comunque suonabili)
-      const bare = xml && stripBadHarmony(xml, true);
       let ok = false;
+      // seconda possibilità: senza le indicazioni 8va (la causa più frequente nei file convertiti da PDF)
+      const noOct = xml && stripOctaveShifts(clean || xml);
+      if (noOct) {
+        try {
+          console.warn('Spartito riaperto senza 8va:', e);
+          await draw(noOct);
+          ok = true;
+          S.drawNote = 'ℹ️ Le indicazioni 8va di questo spartito non si possono disegnare: quelle note sono scritte alla loro altezza reale (suonano uguali)';
+        } catch (e2) { e = e2; }
+      }
+      // terza possibilità: spartito senza sigle (gli accordi restano comunque suonabili)
+      const bare = !ok && xml && stripBadHarmony(stripOctaveShifts(xml) || xml, true);
       if (bare) {
         try {
           console.warn('Spartito riaperto senza sigle:', e);
@@ -274,7 +286,7 @@ async function loadScore(content, label, opts = {}) {
     // tempo: prima quello stampato sullo spartito (♩ = 55), poi quello di riproduzione salvato nel file
     S.bpm = (xml && printedBpm(xml)) || getBpm(osmd); // tempo di partenza (i cambi sono negli step)
     let title = osmd.Sheet?.TitleString;
-    if (!title || title === 'Untitled Score') title = (xml && xmlTitle(xml)) || label || 'Spartito';
+    if (!title || title === 'Untitled Score') title = (xml && xmlTitle(xml)) || prettyName(label) || 'Spartito';
     $('#pieceTitle').textContent = title + (S.transpose ? ` (${S.transpose > 0 ? '+' : '−'}${Math.abs(S.transpose)})` : '');
     document.title = `${title} · Piano Spartiti`;
     syncSoundBtn();
@@ -303,6 +315,28 @@ async function loadScore(content, label, opts = {}) {
   } finally {
     $('#loading').hidden = true;
   }
+}
+
+/** Nome del file reso leggibile: "firth-of-fifth_genesis" -> "Firth of fifth genesis" */
+function prettyName(s) {
+  if (!s) return '';
+  const t = s.replace(/\.(mxl|musicxml|xml|pdf)$/i, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Aggiunge un titolo (movement-title) a uno spartito che non ne ha. */
+function withTitle(xml, title) {
+  if (!title) return null;
+  try {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.querySelector('parsererror')) return null;
+    const root = doc.documentElement;
+    const mt = doc.createElement('movement-title');
+    mt.textContent = title;
+    const before = [...root.children].find((e) => !['work', 'movement-number'].includes(e.tagName));
+    root.insertBefore(mt, before || null);
+    return new XMLSerializer().serializeToString(doc);
+  } catch (e) { return null; }
 }
 
 /** Titolo scritto nel file (titolo dell'opera, del movimento o testo "title" in testa). */
