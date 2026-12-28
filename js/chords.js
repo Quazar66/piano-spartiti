@@ -220,6 +220,36 @@ export function stripBadHarmony(xml, all = false) {
   return n ? new XMLSerializer().serializeToString(doc) : null;
 }
 
+/**
+ * Versione "solo note" dello spartito, per quando la libreria grafica non riesce a disegnarlo
+ * (succede con alcuni file prodotti dai convertitori da PDF): toglie sigle, indicazioni (8va,
+ * pedale, forcelle, testi), legature di frase, abbellimenti grafici e testo del canto.
+ * Note, durate, legature di valore e ritornelli restano. Suono e dinamiche si leggono
+ * comunque dal file originale.
+ */
+export function simplifyForDisplay(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror')) return null;
+  const drop = ['harmony', 'direction', 'lyric', 'slur', 'ornaments', 'fermata', 'arpeggiate', 'non-arpeggiate',
+    'glissando', 'slide', 'technical', 'tuplet', 'beam', 'figured-bass', 'print'];
+  drop.forEach((t) => doc.querySelectorAll(t).forEach((e) => e.remove()));
+  // contenitori rimasti vuoti
+  doc.querySelectorAll('notations').forEach((n) => { if (!n.children.length) n.remove(); });
+  // il titolo scritto solo in testa alla pagina si perderebbe: lo si mette come titolo dell'opera
+  const root = doc.documentElement;
+  if (!doc.querySelector('work > work-title') && !doc.querySelector('movement-title')) {
+    const cred = [...doc.querySelectorAll('credit')].find((c) => c.querySelector('credit-type')?.textContent.trim() === 'title');
+    const t = cred?.querySelector('credit-words')?.textContent.trim();
+    if (t) {
+      const mt = doc.createElement('movement-title');
+      mt.textContent = t;
+      const before = [...root.children].find((e) => !['work', 'movement-number'].includes(e.tagName));
+      root.insertBefore(mt, before || null);
+    }
+  }
+  return new XMLSerializer().serializeToString(doc);
+}
+
 export async function extractChordEvents(content) {
   const xml = await readScoreXml(content);
   if (!xml) return [];

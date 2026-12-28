@@ -33,7 +33,7 @@ function pitchName(p, midi) {
  */
 export function extractSteps(osmd, chordEvents = null) {
   const cursor = osmd.cursor;
-  cursor.reset();
+  try { cursor.reset(); } catch (e) { /* il disegno del cursore può fallire: l'iteratore è comunque all'inizio */ }
   const it = cursor.Iterator;
   const steps = [];
   const staffIds = new Set();
@@ -67,9 +67,10 @@ export function extractSteps(osmd, chordEvents = null) {
     }
     const mi = typeof it.CurrentMeasureIndex === 'number' ? it.CurrentMeasureIndex : null;
     steps.push({ ts, notes, ci: steps.length, m: mi });
-    cursor.next();
+    // next() sposta l'iteratore e poi ridisegna il cursore: un errore nel disegno non deve fermare la lettura
+    try { cursor.next(); } catch (e) { if (!it.EndReached && it.currentTimeStamp.RealValue === ts) it.moveToNext(); }
   }
-  cursor.reset();
+  try { cursor.reset(); } catch (e) { /* ignora */ }
 
   // Righe: la prima (più alta) è la mano destra, la seconda la sinistra
   const ordered = [...staffIds].sort((a, b) => a - b);

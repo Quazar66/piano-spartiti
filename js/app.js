@@ -7,7 +7,7 @@ import { Keyboard } from './keyboard.js';
 import { Hands } from './hands.js';
 import { MidiInput, MicInput } from './input.js';
 import { PdfView } from './pdf.js';
-import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, parseChordName } from './chords.js';
+import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, simplifyForDisplay, parseChordName } from './chords.js';
 import { transposeXml, transposeLabel } from './transpose.js';
 import { readExpression, buildExpression, tempoMap } from './expression.js';
 
@@ -235,21 +235,36 @@ async function loadScore(content, label, opts = {}) {
     S.exprRaw = xml ? readExpression(xml) : null;
     // sigle non gestite da OSMD: vanno tolte prima di aprire lo spartito
     const clean = xml && stripBadHarmony(xml);
+    S.drawNote = '';
+    const draw = async (src) => {
+      await osmd.load(src);
+      osmd.zoom = S.zoom;
+      osmd.render();
+      osmd.cursor.show();
+    };
     try {
-      await osmd.load(clean || xml || content);
-      osmd.zoom = S.zoom;
-      osmd.render();
+      await draw(clean || xml || content);
     } catch (e) {
-      // ultima possibilità: spartito senza sigle (gli accordi restano comunque suonabili)
+      // seconda possibilità: spartito senza sigle (gli accordi restano comunque suonabili)
       const bare = xml && stripBadHarmony(xml, true);
-      if (!bare) throw e;
-      console.warn('Spartito riaperto senza sigle:', e);
-      await osmd.load(bare);
-      osmd.zoom = S.zoom;
-      osmd.render();
-      toast('ℹ️ Le sigle degli accordi non si possono disegnare in questo spartito: restano suonabili con 🎸', 5000);
+      let ok = false;
+      if (bare) {
+        try {
+          console.warn('Spartito riaperto senza sigle:', e);
+          await draw(bare);
+          ok = true;
+          toast('ℹ️ Le sigle degli accordi non si possono disegnare in questo spartito: restano suonabili con 🎸', 5000);
+        } catch (e2) { e = e2; }
+      }
+      // ultima possibilità: solo le note (senza 8va, pedale, legature di frase, testi...)
+      if (!ok) {
+        const simple = xml && simplifyForDisplay(xml);
+        if (!simple) throw e;
+        console.warn('Spartito riaperto semplificato:', e);
+        await draw(simple);
+        S.drawNote = 'ℹ️ Alcuni segni di questo spartito non si possono disegnare (8va, pedale, legature, testi…): lo vedi semplificato, note e suono restano';
+      }
     }
-    osmd.cursor.show();
     S.results.clear();
     S.stats = { ok: 0, bad: 0 };
     S.idx = 0;
@@ -258,7 +273,8 @@ async function loadScore(content, label, opts = {}) {
     rebuild();
     // tempo: prima quello stampato sullo spartito (♩ = 55), poi quello di riproduzione salvato nel file
     S.bpm = (xml && printedBpm(xml)) || getBpm(osmd); // tempo di partenza (i cambi sono negli step)
-    const title = osmd.Sheet?.TitleString || label || 'Spartito';
+    let title = osmd.Sheet?.TitleString;
+    if (!title || title === 'Untitled Score') title = (xml && xmlTitle(xml)) || label || 'Spartito';
     $('#pieceTitle').textContent = title + (S.transpose ? ` (${S.transpose > 0 ? '+' : '−'}${Math.abs(S.transpose)})` : '');
     document.title = `${title} · Piano Spartiti`;
     syncSoundBtn();
@@ -287,6 +303,16 @@ async function loadScore(content, label, opts = {}) {
   } finally {
     $('#loading').hidden = true;
   }
+}
+
+/** Titolo scritto nel file (titolo dell'opera, del movimento o testo "title" in testa). */
+function xmlTitle(xml) {
+  try {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const q = (s) => doc.querySelector(s)?.textContent.trim();
+    const cred = [...doc.querySelectorAll('credit')].find((c) => c.querySelector('credit-type')?.textContent.trim() === 'title');
+    return q('work > work-title') || q('movement-title') || cred?.querySelector('credit-words')?.textContent.trim() || null;
+  } catch (e) { return null; }
 }
 
 /**
@@ -526,6 +552,8 @@ function afterHandsChosen() {
   if (S.staffCount >= 2) toast(`✋ ${lbl}${acc}` + (back ? ' · ' + back : ''), back ? 4500 : undefined);
   else if (back) toast(back, 4500);
   libSaveSoon();
+  // avviso sullo spartito semplificato: deve restare leggibile dopo quello delle mani
+  if (S.drawNote) { const m = S.drawNote; S.drawNote = ''; setTimeout(() => toast(m, 6500), back ? 4600 : 3100); }
   if (S.mode === 'practice') startPractice();
   else showStep(S.idx);
 }
@@ -539,8 +567,10 @@ function moveCursorTo(i) {
     c.reset();
     S.cursorIdx = 0;
   }
-  while (S.cursorIdx > i) { c.previous(); S.cursorIdx--; }
-  while (S.cursorIdx < i) { c.next(); S.cursorIdx++; }
+  // il cursore si sposta prima e si ridisegna dopo: se il disegno fallisce in un punto, si va avanti
+  const step = (f) => { try { f(); } catch (e) { /* posizione grafica mancante */ } };
+  while (S.cursorIdx > i) { step(() => c.previous()); S.cursorIdx--; }
+  while (S.cursorIdx < i) { step(() => c.next()); S.cursorIdx++; }
   scrollToCursor();
 }
 
