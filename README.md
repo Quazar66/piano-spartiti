@@ -66,7 +66,7 @@ Solo HTML + JavaScript, nessuna compilazione.
   rosso = giusto dopo uno o più errori; statistiche di precisione.
 - **PDF**: apertura di spartiti PDF in sola lettura (pagine a schermo, ▲/▼ per girare pagina, zoom A−/A+),
   con tastiera, pianoforte MIDI e microfono utilizzabili per suonare liberamente. Ascolto, diteggiatura ed esercizio
-  richiedono MusicXML: il pulsante **🔄 Converti in MusicXML** guida la conversione (convertitore gratuito di MuseScore, basato su Audiveris) e riapre il file convertito (vedi sotto).
+  richiedono MusicXML: il pulsante **🔄 Converti in MusicXML** guida la conversione (Audiveris, gratuito e open source) e riapre il file convertito (vedi sotto).
 - **Offline**: dopo la prima apertura funziona anche senza rete.
 
 ## Prova in locale
@@ -115,9 +115,11 @@ salvati e poi funziona anche offline.
 Un PDF è solo un'immagine: per suonarlo, calcolare la diteggiatura ed esercitarsi l'app deve conoscere le note.
 Il riconoscimento automatico (OMR) dentro il browser non è affidabile, quindi conviene convertire il PDF una volta:
 
-- **MuseScore Studio** (gratuito): *File → Importa PDF* (servizio online di musescore.com, account gratuito),
-  correggi eventuali errori, poi *File → Esporta → MusicXML*.
-- **Audiveris** (gratuito, open source): apri il PDF → *Book → Transcribe book* → *Book → Export book* (`.mxl`).
+- **Audiveris** (gratuito, open source, Windows/Mac/Linux, senza account): installa l'ultima versione da
+  https://github.com/Audiveris/audiveris/releases/latest, trascina il PDF nella finestra (o *File → Input*) →
+  *Book → Transcribe book* → *Book → Export book* (`.mxl` nella cartella del PDF).
+- **MuseScore Studio** (gratuito) serve per correggere il `.mxl` prima di studiare. Il suo *Importa PDF* passa da
+  musescore.com, che ora chiede un abbonamento (prova "gratuita" con carta che poi si rinnova): evitarlo.
 - **Tablet**: app come PlayScore 2 o Newzik esportano MusicXML da PDF o foto (spesso a pagamento).
 
 Poi apri il file `.mxl`/`.musicxml` con 📂 Apri.

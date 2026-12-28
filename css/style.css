@@ -391,3 +391,4 @@ body:not(.picking) #score svg { cursor: pointer; }
 body:has(#welcome[hidden]) .brand { cursor: pointer; }
 #resume { margin: 14px 0 4px; }
 #resume b { max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog p.warn { background: #fff4e0; border: 1px solid #f0c27a; border-radius: 8px; padding: 7px 10px; font-size: 14px; }

@@ -150,18 +150,26 @@
     <form method="dialog">
       <h2>🔄 Converti il PDF in MusicXML</h2>
       <p>Il PDF è solo un'<b>immagine</b> dello spartito: per suonarlo, calcolare la diteggiatura e farti esercitare
-        l'app deve conoscere le note. La conversione la fa un programma di riconoscimento musicale (OMR); quello
-        gratuito di <b>MuseScore</b> (basato su Audiveris) funziona dal browser, anche su tablet. Tre passi:</p>
+        l'app deve conoscere le note. La conversione la fa un programma di riconoscimento musicale (OMR).
+        Quello consigliato è <b>Audiveris</b>: gratuito, open source, senza account né pagamenti, funziona sul
+        computer (Windows, Mac, Linux) anche senza internet.</p>
+      <p class="warn">⚠️ Il convertitore online di <b>musescore.com</b> ora chiede la carta per una "prova gratuita" che poi
+        si rinnova a pagamento: non serve, usa Audiveris.</p>
       <ol class="conv-steps">
         <li>
           <b>Tieni a portata il PDF.</b> Se non lo hai già salvato sul dispositivo:
           <button type="button" class="btn small" id="btnPdfSave">⬇️ Salva il PDF</button>
         </li>
         <li>
-          <b>Convertilo su MuseScore</b> (serve un account gratuito): carica il PDF nella pagina che si apre e attendi
-          il risultato (arriva anche per e-mail). Apri lo spartito ottenuto, controlla le note e scaricalo come
-          <b>MusicXML</b> (<i>Download → MusicXML</i>).
-          <a class="btn small primary" id="lnkMuseConv" href="https://musescore.com/import" target="_blank" rel="noopener">🌐 Apri il convertitore</a>
+          <b>Installa Audiveris</b> (una volta sola): nella pagina che si apre scarica il file dell'ultima versione per il
+          tuo sistema, per Windows quello che finisce in <code>-windows-x86_64.msi</code>, e fai doppio clic per installarlo
+          (Java è già compreso).
+          <a class="btn small primary" id="lnkAudiveris" href="https://github.com/Audiveris/audiveris/releases/latest" target="_blank" rel="noopener">🌐 Scarica Audiveris</a>
+        </li>
+        <li>
+          <b>Converti</b>: apri Audiveris e trascina il PDF nella finestra (oppure <i>File → Input</i>), poi
+          <i>Book → Transcribe book</i> e attendi (qualche decina di secondi per pagina). Infine
+          <i>Book → Export book</i>: il file <code>.mxl</code> viene salvato nella stessa cartella del PDF.
         </li>
         <li>
           <b>Apri qui il file convertito</b> (<code>.mxl</code>, <code>.musicxml</code> o <code>.xml</code>):
@@ -171,17 +179,15 @@
       <details class="conv-alt">
         <summary>Altri modi per convertire</summary>
         <ul class="howto-list">
-          <li><b>MuseScore Studio</b> (gratuito, PC/Mac): <i>File → Importa PDF</i> usa lo stesso servizio; poi
-            <i>File → Esporta → MusicXML</i>. Utile anche se il sito offre solo il file <code>.mscz</code>.</li>
-          <li><b>Audiveris</b> (gratuito e open source, PC, funziona senza internet):
-            <a href="https://github.com/Audiveris/audiveris/releases" target="_blank" rel="noopener">scaricalo qui</a>,
-            apri il PDF, <i>Book → Transcribe book</i>, poi <i>Book → Export book</i> per ottenere il <code>.mxl</code>.</li>
+          <li><b>MuseScore Studio</b> (gratuito, PC/Mac) apre i file <code>.mxl</code> di Audiveris: utile per correggere
+            le note sbagliate prima di studiare (<i>File → Esporta → MusicXML</i>). Converte anche i file <code>.mscz</code>.
+            La sua funzione <i>Importa PDF</i> invece passa dal sito musescore.com, ora a pagamento.</li>
           <li><b>App per tablet/telefono</b> come <i>PlayScore 2</i> o <i>Newzik</i> leggono PDF e foto ed esportano
-            MusicXML (l'esportazione è spesso a pagamento).</li>
+            MusicXML (l'esportazione è di solito a pagamento).</li>
         </ul>
       </details>
       <p class="muted">Il riconoscimento automatico non è mai perfetto: controlla le note prima di studiare.
-        Molti spartiti si trovano già in MusicXML su musescore.com e IMSLP.</p>
+        Prima di convertire, cerca se lo spartito esiste già in MusicXML (per esempio su IMSLP o tra i brani gratuiti di musescore.com).</p>
       <menu><button class="btn" value="ok">Chiudi</button></menu>
     </form>
   </dialog>
