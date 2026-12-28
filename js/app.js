@@ -1762,12 +1762,16 @@ renderRecent();
 // ---------- sigle degli accordi ----------
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 /** Accordi suonati: scelta salvata, altrimenti attivi solo se lo spartito ha un solo pentagramma. */
+// La scelta vale separatamente per i due tipi di spartito: con la sola melodia gli accordi delle
+// sigle servono da mano sinistra; per pianoforte (due righi) la sinistra è già scritta e
+// aggiungerli la raddoppia con note che non ci sono (quindi lì partono spenti).
+const chordsKey = () => ((S.osmd?.Sheet?.Staves?.length || 1) < 2 ? 'chords' : 'chords2');
 function chordsActive() {
   if (!S.chordEvents || !S.chordEvents.length) return false;
-  const pref = localStorage.getItem('chords');
+  const pref = localStorage.getItem(chordsKey());
   if (pref === '1') return true;
   if (pref === '0') return false;
-  return (S.osmd?.Sheet?.Staves?.length || 1) < 2;
+  return chordsKey() === 'chords';
 }
 /** "Am7" -> "Am7 · <i>Lam7</i>" (il nome italiano solo se la sigla è anglosassone) */
 function chordLabel(name) {
@@ -1852,7 +1856,7 @@ function syncChords() {
 }
 $('#btnChords').addEventListener('click', () => {
   const on = !chordsActive();
-  localStorage.setItem('chords', on ? '1' : '0');
+  localStorage.setItem(chordsKey(), on ? '1' : '0');
   stopPlay();
   clearTimeout(S.timer);
   S.waiting = null;
@@ -1862,7 +1866,7 @@ $('#btnChords').addEventListener('click', () => {
   rebuild();
   let i = S.steps.findIndex((s) => s.ts >= ts - 1e-6);
   showStep(i < 0 ? 0 : i);
-  toast(on ? '🎸 Accordi delle sigle: suonati dalla mano sinistra' : '🎸 Accordi delle sigle disattivati');
+  toast(on ? (chordsKey() === 'chords2' ? '🎸 Accordi delle sigle aggiunti alla mano sinistra scritta (di solito non serve negli spartiti per pianoforte)' : '🎸 Accordi delle sigle: suonati dalla mano sinistra') : '🎸 Accordi delle sigle disattivati', 4500);
 });
 
 $('#btnFing').addEventListener('click', () => {

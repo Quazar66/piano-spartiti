@@ -42,6 +42,8 @@ function pairCost(f1, n1, f2, n2, hand, sequential) {
   if (d > maxR) c += (thumb ? 1 : 2) * (d - maxR);
   // Estensione impraticabile
   if (d < minP || d > maxP) c += 10 + 3 * (d < minP ? minP - d : d - maxP);
+  // due tasti insieme fuori portata della mano: impossibile, costa più che lasciare una nota tenuta
+  if (!sequential && (d < minP || d > maxP)) c += 200;
   if (sequential) {
     // Regola 4 (cambio di posizione): salto oltre l'estensione comoda
     if (d > maxC || d < minC) c += 1;
@@ -142,10 +144,12 @@ function heldCost(held, notes, fingers, hand) {
     const f = fingers[j], m = notes[j];
     for (const h of held) {
       if (h.midi === m) continue; // la stessa nota ribattuta: il tasto viene rilasciato
-      if (h.finger === f) { c += 60; continue; }
+      // stesso dito: si deve lasciare prima la nota tenuta (possibile, ma da evitare)
+      if (h.finger === f) { c += 25; continue; }
       const order = hand === 'R' ? (f < h.finger) === (m < h.midi) : (f < h.finger) === (m > h.midi);
-      if (!order) c += 40;
-      else c += 0.5 * pairCost(f, m, h.finger, h.midi, hand, false);
+      if (!order) c += 60; // scavalcare un dito che tiene giù un tasto: impossibile
+      // troppo lontana per tenerla insieme: la si lascia (o la tiene il pedale), costo limitato
+      else c += Math.min(10, 0.5 * pairCost(f, m, h.finger, h.midi, hand, false));
     }
   }
   return c;
