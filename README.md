@@ -26,6 +26,14 @@ Solo HTML + JavaScript, nessuna compilazione.
   nel browser con velocità, sezione, scelta delle mani e storico degli esercizi (ultimo e miglior risultato, andamento).
   Riaprendolo si riprende da dove si era rimasti. Con **💾 Salva copia** si scarica un file con tutta la libreria,
   che si può **📥 Ripristinare** su un altro dispositivo o browser.
+- **🎼 Armonia** (studio dell'armonia): l'app riconosce dalle note scritte l'accordo di ogni battuta (o di ogni
+  parte di battuta, se cambia) e lo scrive sopra lo spartito in notazione italiana (Do, Rem, Sol7/Si…).
+  Il pannello spiega il nome completo (maggiore, minore, diminuito, aumentato, sospeso, settima di dominante,
+  settima maggiore, minore settima, semidiminuito, settima diminuita, sesta, nona…), il **rivolto** (stato
+  fondamentale, primo/secondo/terzo rivolto o basso estraneo), le note dell'accordo con la loro funzione
+  (fondamentale, terza, quinta, settima…), **come è suonato** in quel punto (note di ogni mano, insieme o
+  arpeggiato) e le note estranee (passaggio, volta). ◀ ▶ passano da un accordo all'altro, 🔊 lo fa ascoltare.
+  È un'analisi automatica: nei passaggi ambigui (poche note, melodia sola) va presa come suggerimento.
 - **🏠 Inizio**: torna alla schermata iniziale (aprire o convertire un altro spartito) senza perdere il brano:
   con **▶ Torna a…** si riprende dal punto in cui eri.
 - **Schermo sempre acceso** mentre uno spartito è aperto (quando il browser lo consente).

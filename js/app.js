@@ -10,6 +10,7 @@ import { PdfView } from './pdf.js';
 import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, stripOctaveShifts, simplifyForDisplay, parseChordName } from './chords.js';
 import { transposeXml, transposeLabel } from './transpose.js';
 import { readExpression, buildExpression, tempoMap } from './expression.js';
+import { analyzeHarmony } from './harmony.js';
 
 const $ = (s) => document.querySelector(s);
 const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626', time: '#d97706' };
@@ -396,6 +397,7 @@ function rebuild() {
   S.staffCount = staffCount;
   syncChords();
   annotateItalianChords();
+  S.harm = null; // analisi armonica: si ricalcola quando serve
   S.cursorIdx = 0;
   S.current = [];
   view.resetHands();
@@ -493,7 +495,7 @@ $('#btnConvertHome').addEventListener('click', () => {
 
 // ---------- ritorno alla schermata iniziale ----------
 // Il brano aperto resta in memoria: dalla schermata iniziale si può tornarci dov'eri.
-const HOME_HIDE = ['#scoreWrap', '#controls', '#keyboard', '#legend', '#fingerPanel', '#chordNow', '#pdfView', '#pdfBar'];
+const HOME_HIDE = ['#scoreWrap', '#controls', '#keyboard', '#legend', '#fingerPanel', '#chordNow', '#harmPanel', '#pdfView', '#pdfBar'];
 function goHome() {
   if ($('#welcome').hidden === false) return;
   stopPlay();
@@ -683,6 +685,7 @@ function showStep(i) {
   showChordNow(i);
   showExprNow(st);
   renderFingerPanel();
+  showHarmNow(i);
 }
 /** Dinamica in vigore e pedale abbassato, accanto ai controlli. */
 function showExprNow(st) {
@@ -1338,6 +1341,7 @@ function drawSel() {
   const to = S.sel ? S.sel.to : S.picking?.from;
   layer.innerHTML = '';
   syncSectionBtn();
+  drawHarm(); // le etichette degli accordi seguono lo spartito (ridisegno, zoom)
   if (from == null || !S.osmd) return;
   const rects = measureRects();
   for (let m = from; m <= to; m++) {
@@ -1350,6 +1354,7 @@ function drawSel() {
     layer.appendChild(d);
   }
 }
+
 
 function syncSectionBtn() {
   const b = $('#btnSection');
@@ -2094,3 +2099,235 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', keepAwake);
 document.addEventListener('pointerdown', keepAwake, { passive: true });
+
+// ---------- studio dell'armonia ----------
+// Per ogni battuta (o parte di battuta) l'app riconosce l'accordo dalle note scritte e lo mostra
+// sullo spartito; il pannello spiega nome, tipo, rivolto, note e come è suonato in quel punto.
+S.harmOn = localStorage.getItem('harm') === '1';
+const harmActive = () => S.harmOn && S.loaded && !S.pdf;
+
+function ensureHarm() {
+  if (S.harm || !S.loaded) return S.harm;
+  const notes = [];
+  const seen = new Set();
+  S.steps.forEach((st) => {
+    if ((st.pass || 1) !== 1) return; // con i ritornelli si analizza lo spartito una volta sola
+    const t = st.ots ?? st.ts;
+    st.notes.forEach((n) => {
+      if (n.tieCont || n.grace || n.chord || n.midi == null) return;
+      const k = t.toFixed(4) + ':' + n.midi;
+      if (seen.has(k)) return;
+      seen.add(k);
+      notes.push({ t, end: t + (n.dur || 0), midi: n.midi, name: n.name, hand: n.hand });
+    });
+  });
+  const ms = S.osmd.Sheet.SourceMeasures;
+  const measures = ms.map((_, m) => ({ start: mStart(m), len: mLenReal(m), ...timeSig(m) }));
+  const flats = notes.filter((n) => n.name.includes('♭')).length > notes.filter((n) => n.name.includes('♯')).length;
+  S.harm = analyzeHarmony(notes, measures, flats);
+  // primo step (primo passaggio) di ogni segmento
+  S.harm.forEach((sg) => {
+    sg.step = S.steps.findIndex((st) => (st.pass || 1) === 1 && (st.ots ?? st.ts) >= sg.t0 - 1e-6 && (st.ots ?? st.ts) < sg.t1 - 1e-6);
+  });
+  return S.harm;
+}
+
+/** Segmento armonico dello step i. */
+function harmSegOf(i) {
+  const H = ensureHarm();
+  const st = S.steps[i];
+  if (!H || !st) return -1;
+  const t = st.ots ?? st.ts;
+  let lo = 0, hi = H.length - 1, k = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (H[mid].t0 <= t + 1e-6) { k = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return k;
+}
+
+const octOf = (midi) => Math.floor(midi / 12) - 1;
+const ROLE_CLASS = { 1: 'r1', 3: 'r3', 5: 'r5', '♭5': 'r5', '♯5': 'r5', 7: 'r7' };
+const roleCls = (short) => ROLE_CLASS[short] || 'rx';
+
+function harmLabel(sg) {
+  if (sg.rest) return '';
+  if (!sg.chord) return '·';
+  return sg.chord.sym;
+}
+
+function drawHarm() {
+  const root = $('#score');
+  let layer = $('#harmLayer');
+  if (!harmActive()) { if (layer) layer.innerHTML = ''; return; }
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'harmLayer';
+  }
+  if (layer.parentNode !== root) root.appendChild(layer);
+  layer.innerHTML = '';
+  const H = ensureHarm();
+  if (!H) return;
+  const rects = measureRects();
+  const rr = root.getBoundingClientRect();
+  H.forEach((sg, k) => {
+    const r = rects[sg.m];
+    const txt = harmLabel(sg);
+    if (!r || !txt) return;
+    // posizione: la prima nota disegnata del segmento, altrimenti in proporzione nella battuta
+    let x = null;
+    const st = S.steps[sg.step];
+    if (st) for (const n of st.notes) {
+      const g = n.gnote?.getSVGGElement?.();
+      if (!g) continue;
+      const b = g.getBoundingClientRect();
+      if (b.width) { x = b.left - rr.left; break; }
+    }
+    const len = mLenReal(sg.m) || 1;
+    if (x == null) x = r.left + r.width * (0.06 + 0.9 * (sg.t0 - mStart(sg.m)) / len);
+    const d = document.createElement('div');
+    d.className = 'harm-lbl' + (sg.chord ? '' : ' none');
+    d.dataset.k = k;
+    d.textContent = txt;
+    if (sg.chord) d.title = sg.chord.full;
+    Object.assign(d.style, { left: Math.max(0, x - 4) + 'px', top: Math.max(0, r.top - 20) + 'px' });
+    layer.appendChild(d);
+  });
+  if (S.loaded && S.steps.length) markHarm(harmSegOf(S.idx));
+}
+
+function markHarm(k) {
+  document.querySelectorAll('#harmLayer .harm-lbl.cur').forEach((e) => e.classList.remove('cur'));
+  const el = document.querySelector(`#harmLayer .harm-lbl[data-k="${k}"]`);
+  if (el) el.classList.add('cur');
+}
+
+/** Sigla scritta sullo spartito in quel punto (se c'è). */
+function writtenChordAt(sg) {
+  const ev = S.chordEvents || [];
+  let best = null;
+  const off = sg.t0 - mStart(sg.m);
+  for (const e of ev) {
+    if (e.measure !== sg.m) continue;
+    if (e.offset <= off + (sg.t1 - sg.t0) - 1e-6 && (!best || e.offset > best.offset)) best = e;
+  }
+  return best ? best.chord : null;
+}
+
+function beatsText(sg) {
+  const len = mLenReal(sg.m), b = beatLen(sg.m), s0 = mStart(sg.m);
+  if (sg.t0 <= s0 + 1e-6 && sg.t1 >= s0 + len - 1e-6) return 'tutta la battuta';
+  const a = Math.round((sg.t0 - s0) / b) + 1, z = Math.round((sg.t1 - s0) / b);
+  return z > a ? `tempi ${a}–${z}` : `${a}° tempo`;
+}
+
+function miniKeys(chord) {
+  // tre ottave da Do: l'accordo in posizione stretta dalla fondamentale
+  const W = 13, H = 54, wk = 21;
+  const blackOf = [1, 3, 6, 8, 10];
+  const whiteIdx = [0, 2, 4, 5, 7, 9, 11];
+  const marks = new Map();
+  chord.tones.forEach((t) => {
+    const iv = t.iv ?? 0;
+    const pos = chord.root + (iv < 3 && !chord.single && iv !== 0 ? iv + 12 : iv);
+    marks.set(pos, t);
+  });
+  let svg = `<svg class="hp-kb" viewBox="0 0 ${wk * W} ${H}" width="${wk * W}" height="${H}" aria-hidden="true">`;
+  for (let i = 0; i < wk; i++) {
+    const pc = whiteIdx[i % 7] + 12 * Math.floor(i / 7);
+    const t = marks.get(pc);
+    svg += `<rect x="${i * W}" y="0" width="${W - 1}" height="${H}" rx="2" class="wk${t ? ' on ' + roleCls(t.short) : ''}"/>`;
+    if (t) svg += `<text x="${i * W + W / 2 - 0.5}" y="${H - 5}" class="kl">${esc(t.short)}</text>`;
+  }
+  for (let o = 0; o < 3; o++) for (const bpc of blackOf) {
+    const pc = bpc + 12 * o;
+    const wi = whiteIdx.filter((x) => x < bpc).length + 7 * o;
+    const x = wi * W - 4;
+    const t = marks.get(pc);
+    svg += `<rect x="${x}" y="0" width="8" height="${H * 0.6}" rx="1.5" class="bk${t ? ' on ' + roleCls(t.short) : ''}"/>`;
+    if (t) svg += `<text x="${x + 4}" y="${H * 0.6 - 4}" class="kl kb">${esc(t.short)}</text>`;
+  }
+  return svg + '</svg>';
+}
+
+function showHarmNow(i) {
+  const p = $('#harmPanel');
+  document.body.classList.toggle('harm', harmActive());
+  if (!harmActive()) { p.hidden = true; return; }
+  const H = ensureHarm();
+  const k = harmSegOf(i);
+  p.hidden = false;
+  markHarm(k);
+  if (k === S.harmShown && p.innerHTML) return;
+  S.harmShown = k;
+  const sg = H && H[k];
+  const nav = `<div class="hp-nav">
+      <button class="btn small" type="button" data-h="-1" title="Accordo precedente">◀</button>
+      <button class="btn small" type="button" data-h="0" title="Ascolta l'accordo (insieme, poi arpeggiato)">🔊</button>
+      <button class="btn small" type="button" data-h="1" title="Accordo successivo">▶</button></div>`;
+  if (!sg) { p.innerHTML = `<div class="hp-main"><div class="hp-name">—</div></div>${nav}`; return; }
+  const where = `<span class="hp-where">Batt. ${esc(mNum(sg.m))} · ${beatsText(sg)}</span>`;
+  const written = writtenChordAt(sg);
+  const wtxt = written ? `<span class="hp-written" title="Sigla scritta sullo spartito">sigla: ${esc(written)}${italianName(written) ? ' · ' + esc(italianName(written)) : ''}</span>` : '';
+  if (sg.rest || !sg.chord) {
+    const ns = (sg.notes || []).map((n) => n.name);
+    const msg = sg.rest ? 'Pausa: nessuna nota' : ns.length ? `Nessun accordo riconoscibile: ${[...new Set(ns)].slice(0, 6).join(', ')} (melodia o passaggio)` : 'Nessun accordo riconoscibile';
+    p.innerHTML = `<div class="hp-main">${where}<div class="hp-name">${esc(msg)}</div>${wtxt}</div>${nav}`;
+    return;
+  }
+  const c = sg.chord;
+  const tones = c.tones.map((t) => `<span class="hp-t ${roleCls(t.short)}"><b>${esc(t.name)}</b> ${esc(t.role)}</span>`).join('');
+  const byHand = { L: [], R: [] };
+  sg.voicing.forEach((n) => {
+    const t = c.tones.find((x) => x.pc === ((n.midi % 12) + 12) % 12);
+    const cell = `<span class="hp-v ${t ? roleCls(t.short) : 'rx'}">${esc(n.name)}${octOf(n.midi)}<small>${t ? esc(t.short) : '·'}</small></span>`;
+    (n.hand === 'L' ? byHand.L : byHand.R).push(cell);
+  });
+  const voc = (byHand.L.length ? `<span class="hp-h">MS</span>${byHand.L.join('')}` : '') + (byHand.R.length ? `<span class="hp-h">MD</span>${byHand.R.join('')}` : '');
+  const how = sg.arpeggio ? 'arpeggiato (le note arrivano una dopo l\'altra)' : 'note suonate insieme';
+  const extra = sg.extra && sg.extra.length ? `<div class="hp-extra">Note estranee all'accordo (passaggio, volta, appoggiatura): ${sg.extra.map(esc).join(', ')}</div>` : '';
+  p.innerHTML = `<div class="hp-main">
+      <div class="hp-top">${where}<span class="hp-sym">${esc(c.sym)}</span>${wtxt}</div>
+      <div class="hp-name"><b>${esc(c.name)}</b>${c.single ? '' : ` <span class="hp-inv">${esc(c.inv)}</span>`}</div>
+      <div class="hp-tones">${tones}</div>
+      <div class="hp-voc"><span class="hp-lbl">Come è suonato (${how}):</span> ${voc}</div>
+      ${extra}
+    </div>${miniKeys(c)}${nav}`;
+}
+
+function harmGo(dir) {
+  const H = ensureHarm();
+  if (!H) return;
+  let k = harmSegOf(S.idx) + dir;
+  while (k >= 0 && k < H.length && (H[k].step < 0 || H[k].rest)) k += dir;
+  if (k < 0 || k >= H.length) return;
+  stopPlay();
+  const i = H[k].step;
+  if (S.mode === 'practice' && !S.timed) enterStep(i); else { showStep(i); soundStep(S.steps[i]); }
+}
+function harmListen() {
+  const H = ensureHarm();
+  const sg = H && H[harmSegOf(S.idx)];
+  if (!sg || !sg.chord) return;
+  initAudio();
+  const ms = sg.voicing.map((n) => n.midi);
+  playNotes(ms, 1.3, 0.75);
+  ms.forEach((m, j) => playNotes([m], 0.5, 0.7, 1.5 + j * 0.28));
+}
+$('#harmPanel').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-h]');
+  if (!b) return;
+  const d = +b.dataset.h;
+  if (d === 0) harmListen(); else harmGo(d);
+});
+function syncHarmBtn() { $('#btnHarm').classList.toggle('on', S.harmOn); }
+$('#btnHarm').addEventListener('click', () => {
+  S.harmOn = !S.harmOn;
+  localStorage.setItem('harm', S.harmOn ? '1' : '0');
+  syncHarmBtn();
+  S.harmShown = null;
+  drawHarm();
+  if (S.loaded) showHarmNow(S.idx);
+  if (S.harmOn) toast('🎼 Armonia: sopra ogni battuta l\'accordo riconosciuto; sotto, nome, rivolto e come è suonato', 4500);
+});
+syncHarmBtn();
