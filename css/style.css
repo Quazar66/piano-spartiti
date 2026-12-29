@@ -445,3 +445,8 @@ body.harm #fingerPanel { display: none; }
   .hp-t { padding: 0 6px; font-size: 12px; }
   .hp-nav .btn { min-height: 30px; padding: 3px 8px; }
 }
+.harm-lbl small { margin-left: 4px; font-weight: 700; font-size: 11px; color: #9a6b00; }
+.harm-lbl.cur small { color: #ffe39a; }
+.hp-deg { font-size: 14px; color: #5a4a00; }
+.hp-roman { font-weight: 800; font-family: Georgia, 'Times New Roman', serif; font-size: 16px; color: #8a5a00; background: #fff3d1; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
+.hp-key { color: #777; font-size: 12px; }

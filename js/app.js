@@ -10,7 +10,7 @@ import { PdfView } from './pdf.js';
 import { extractChordEvents, italianName, readScoreXml, stripBadHarmony, stripOctaveShifts, simplifyForDisplay, parseChordName } from './chords.js';
 import { transposeXml, transposeLabel } from './transpose.js';
 import { readExpression, buildExpression, tempoMap } from './expression.js';
-import { analyzeHarmony } from './harmony.js';
+import { analyzeHarmony, degreeOf, resolveKeys } from './harmony.js';
 
 const $ = (s) => document.querySelector(s);
 const COLORS = { R: '#1d6fe0', L: '#e2780a', ok: '#18a34a', bad: '#dc2626', time: '#d97706' };
@@ -234,6 +234,7 @@ async function loadScore(content, label, opts = {}) {
     S.chordEvents = await extractChordEvents(xml || content);
     S.repMarks = xml ? readRepeatMarks(xml) : null;
     S.exprRaw = xml ? readExpression(xml) : null;
+    S.keys = xml ? readKeys(xml) : [];
     // sigle non gestite da OSMD: vanno tolte prima di aprire lo spartito
     // file senza titolo (es. convertiti da PDF): si usa il nome del file, invece di "Untitled Score"
     if (xml && !xmlTitle(xml)) xml = withTitle(xml, prettyName(label)) || xml;
@@ -338,6 +339,22 @@ function withTitle(xml, title) {
     root.insertBefore(mt, before || null);
     return new XMLSerializer().serializeToString(doc);
   } catch (e) { return null; }
+}
+
+/** Armatura di ogni battuta (primo strumento): [{ fifths, mode }] */
+function readKeys(xml) {
+  try {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const part = doc.querySelector('part');
+    if (!part) return [];
+    let cur = { fifths: 0, mode: '' };
+    return [...part.children].filter((e) => e.tagName === 'measure').map((m) => {
+      const k = m.querySelector('attributes > key');
+      const f = k?.querySelector('fifths');
+      if (f) cur = { fifths: parseInt(f.textContent, 10) || 0, mode: (k.querySelector('mode')?.textContent || '').trim().toLowerCase() };
+      return cur;
+    });
+  } catch (e) { return []; }
 }
 
 /** Titolo scritto nel file (titolo dell'opera, del movimento o testo "title" in testa). */
@@ -2125,6 +2142,10 @@ function ensureHarm() {
   const measures = ms.map((_, m) => ({ start: mStart(m), len: mLenReal(m), ...timeSig(m) }));
   const flats = notes.filter((n) => n.name.includes('♭')).length > notes.filter((n) => n.name.includes('♯')).length;
   S.harm = analyzeHarmony(notes, measures, flats);
+  // gradi nella tonalità dell'armatura (maggiore o relativa minore, dedotta dagli accordi se non è scritta)
+  const keys = measures.map((_, m) => S.keys?.[m] || S.keys?.[S.keys.length - 1] || { fifths: 0, mode: '' });
+  S.harmKeys = resolveKeys(keys, S.harm);
+  S.harm.forEach((sg) => { sg.degree = sg.chord ? degreeOf(sg.chord, S.harmKeys[sg.m]) : null; });
   // primo step (primo passaggio) di ogni segmento
   S.harm.forEach((sg) => {
     sg.step = S.steps.findIndex((st) => (st.pass || 1) === 1 && (st.ots ?? st.ts) >= sg.t0 - 1e-6 && (st.ots ?? st.ts) < sg.t1 - 1e-6);
@@ -2189,7 +2210,8 @@ function drawHarm() {
     d.className = 'harm-lbl' + (sg.chord ? '' : ' none');
     d.dataset.k = k;
     d.textContent = txt;
-    if (sg.chord) d.title = sg.chord.full;
+    if (sg.degree) { const g = document.createElement('small'); g.textContent = sg.degree.roman; d.appendChild(g); }
+    if (sg.chord) d.title = sg.chord.full + (sg.degree ? ` — ${sg.degree.roman}: ${sg.degree.func} (${sg.degree.key})` : '');
     Object.assign(d.style, { left: Math.max(0, x - 4) + 'px', top: Math.max(0, r.top - 20) + 'px' });
     layer.appendChild(d);
   });
@@ -2289,6 +2311,7 @@ function showHarmNow(i) {
   p.innerHTML = `<div class="hp-main">
       <div class="hp-top">${where}<span class="hp-sym">${esc(c.sym)}</span>${wtxt}</div>
       <div class="hp-name"><b>${esc(c.name)}</b>${c.single ? '' : ` <span class="hp-inv">${esc(c.inv)}</span>`}</div>
+      ${sg.degree ? `<div class="hp-deg"><span class="hp-roman">${esc(sg.degree.roman)}</span> ${esc(sg.degree.func)} <span class="hp-key">in ${esc(sg.degree.key)}</span></div>` : ''}
       <div class="hp-tones">${tones}</div>
       <div class="hp-voc"><span class="hp-lbl">Come è suonato (${how}):</span> ${voc}</div>
       ${extra}

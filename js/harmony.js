@@ -303,3 +303,132 @@ export function roleInChord(chord, midi) {
   if (!chord) return null;
   return chord.tones.find((t) => t.pc === mod(midi)) || null;
 }
+
+// ---------------------------------------------------------------------------
+// Gradi: posizione dell'accordo nella tonalità (I, IV, V7, ♭II6...)
+// ---------------------------------------------------------------------------
+const MAJ_T = { '-7': 'Do♭', '-6': 'Sol♭', '-5': 'Re♭', '-4': 'La♭', '-3': 'Mi♭', '-2': 'Si♭', '-1': 'Fa', 0: 'Do', 1: 'Sol', 2: 'Re', 3: 'La', 4: 'Mi', 5: 'Si', 6: 'Fa♯', 7: 'Do♯' };
+const MIN_T = { '-7': 'La♭', '-6': 'Mi♭', '-5': 'Si♭', '-4': 'Fa', '-3': 'Do', '-2': 'Sol', '-1': 'Re', 0: 'La', 1: 'Mi', 2: 'Si', 3: 'Fa♯', 4: 'Do♯', 5: 'Sol♯', 6: 'Re♯', 7: 'La♯' };
+const SCALE = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 8, 10] };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const FUNC = ['tonica', 'sopratonica', 'mediante', 'sottodominante', 'dominante', 'sopradominante', 'sensibile'];
+// qualità diatonica di ogni grado ('M' maggiore, 'm' minore, 'd' diminuito); minore armonica per V e VII
+// in minore il VII naturale è maggiore (sottotonica), quello alzato è diminuito (sensibile)
+const DIA = { maj: ['M', 'm', 'm', 'M', 'M', 'm', 'd'], min: ['m', 'd', 'M', 'm', 'M', 'M', 'M'] };
+const MINOR_Q = new Set(['min', 'm7', 'mmaj7', 'm6', 'madd9', 'm9']);
+const DIM_Q = new Set(['dim', 'm7b5', 'dim7']);
+const SEV = new Set(['7', 'maj7', 'm7', 'mmaj7', 'm7b5', 'dim7', 'aug7', '7sus4', '9', 'maj9', 'm9', '7b9']);
+const DOMINANT = new Set(['maj', '7', '9', '7b9']);
+const PC_OF = (name) => { const p = parseName(name); return p ? mod(NAT[p.letter] + p.acc) : null; };
+
+const qualOf = (type) => (MINOR_Q.has(type) ? 'm' : DIM_Q.has(type) ? 'd' : 'M');
+
+function romanFor(d, type, prefix, mode) {
+  let r = ROMAN[d];
+  const q = type === '5' || type === 'sus4' || type === 'sus2' ? (prefix ? 'M' : DIA[mode][d]) : qualOf(type);
+  if (q !== 'M') r = r.toLowerCase();
+  return prefix + r + (type === 'aug' || type === 'aug7' ? '+' : type === 'dim' || type === 'dim7' ? '°' : type === 'm7b5' ? 'ø' : '');
+}
+
+/** Cifratura del rivolto all'italiana/classica: 6, 6/4 per le triadi; 7, 6/5, 4/3, 4/2 per le settime. */
+function figure(chord) {
+  const t = chord.type, n = chord.invN || 0;
+  if (SEV.has(t)) {
+    const base = t === '9' || t === 'maj9' || t === 'm9' ? '9' : '7';
+    return [base, '6/5', '4/3', '4/2'][n] ?? base;
+  }
+  const add = t === '6' || t === 'm6' ? '(add6)' : t === 'add9' || t === 'madd9' ? '(add9)' : t === 'sus4' ? 'sus4' : t === 'sus2' ? 'sus2' : t === '69' ? '(6/9)' : '';
+  return add + (['', '6', '6/4'][n] ?? '');
+}
+
+/** Grado di un accordo nella tonalità key { tonic, minor }. */
+export function degreeOf(chord, key) {
+  if (!chord || chord.single || !key) return null;
+  const rootName = chord.tones[0]?.name;
+  const rp = parseName(rootName), tp = parseName(key.tonic);
+  if (!rp || !tp) return null;
+  const tonicPc = PC_OF(key.tonic);
+  const mode = key.minor ? 'min' : 'maj';
+  const d = (rp.letter - tp.letter + 7) % 7;
+  const expected = mod(tonicPc + SCALE[mode][d]);
+  let acc = chord.root - expected;
+  if (acc > 6) acc -= 12;
+  if (acc < -6) acc += 12;
+  // in minore il VI e il VII alzati (scala melodica/armonica) sono di casa
+  const raised = key.minor && (d === 5 || d === 6) && acc === 1;
+  const prefix = raised || acc === 0 ? '' : acc < 0 ? '♭'.repeat(-acc) : '♯'.repeat(acc);
+  const fig = figure(chord);
+  const q = qualOf(chord.type);
+  // note dell'accordo che non appartengono alla tonalità (scala più VI e VII alzati in minore)
+  const allowed = new Set(SCALE[mode].map((x) => mod(tonicPc + x)));
+  if (key.minor) { allowed.add(mod(tonicPc + 9)); allowed.add(mod(tonicPc + 11)); }
+  const foreign = chord.tones.filter((t) => !allowed.has(t.pc));
+  const keyName = `${key.tonic} ${key.minor ? 'minore' : 'maggiore'}`;
+  // sesta napoletana: accordo maggiore sul II abbassato
+  if (prefix === '♭' && d === 1 && chord.type === 'maj') {
+    return { roman: '♭II' + (['', '6', '6/4'][chord.invN || 0] ?? ''), func: chord.invN === 1 ? 'sesta napoletana' : 'accordo napoletano (II abbassato)', key: keyName };
+  }
+  // dominanti secondarie: accordo di dominante che non è quello diatonico di quel grado
+  // la settima di dominante (minore) è di casa solo sul V
+  const domSeventh = chord.type === '7' || chord.type === '9' || chord.type === '7b9';
+  const diatonicHere = prefix === '' && q === DIA[mode][d] && (!domSeventh || d === 4);
+  const isDom = DOMINANT.has(chord.type) && !diatonicHere;
+  if (isDom || (chord.type === 'dim7' || chord.type === 'dim') && foreign.length) {
+    // grado di arrivo: una quinta sotto (dominante) o un semitono sopra (sensibile, accordi diminuiti)
+    const dimLike = chord.type === 'dim7' || chord.type === 'dim';
+    const td = dimLike ? (d + 1) % 7 : (d + 3) % 7;
+    const tpc = mod(tonicPc + SCALE[mode][td] + (key.minor && dimLike && td === 6 ? 1 : 0));
+    const okTarget = dimLike ? mod(chord.root + 1) === tpc : mod(chord.root + 5) === tpc;
+    if (okTarget && td !== 0) {
+      const tq = DIA[mode][td];
+      let tr = ROMAN[td];
+      if (tq !== 'M') tr = tr.toLowerCase();
+      if (tq !== 'd') {
+      const head = dimLike ? 'VII' + (chord.type === 'dim7' ? '°7' : '°') : 'V' + (chord.type === 'maj' ? '' : fig.replace(/^7$/, '7'));
+      const invFig = dimLike ? '' : chord.type === 'maj' ? (['', '6', '6/4'][chord.invN || 0] ?? '') : '';
+      return { roman: `${head}${invFig}/${tr}`, func: `${dimLike ? 'sensibile' : 'dominante'} secondaria (${dimLike ? 'sensibile' : 'dominante'} del ${tr})`, key: keyName };
+      }
+    }
+  }
+  const roman = romanFor(d, chord.type, prefix, mode);
+  let func = FUNC[d];
+  if (d === 6 && key.minor && !raised) func = 'sottotonica';
+  if (d === 6 && !key.minor && acc < 0) func = 'sottotonica (VII abbassato)';
+  if (foreign.length) func += ' — fuori tonalità (prestito o modulazione)';
+  return { roman: roman + fig, func, key: keyName };
+}
+
+/**
+ * Tonalità di ogni battuta dall'armatura. keys: [{ fifths, mode }] (mode '' se il file non lo dice).
+ * Se il modo non è scritto (o è "major" di default), si sceglie tra maggiore e relativa minore
+ * guardando gli accordi: quale tonica compare di più, in apertura e in chiusura, e la sensibile alzata.
+ */
+export function resolveKeys(keys, segs) {
+  const out = new Array(keys.length);
+  let i = 0;
+  while (i < keys.length) {
+    let j = i;
+    while (j + 1 < keys.length && keys[j + 1].fifths === keys[i].fifths && keys[j + 1].mode === keys[i].mode) j++;
+    const f = Math.max(-7, Math.min(7, keys[i].fifths || 0));
+    let minor = keys[i].mode === 'minor';
+    if (keys[i].mode !== 'minor') {
+      const majT = PC_OF(MAJ_T[f]), minT = PC_OF(MIN_T[f]);
+      const region = segs.filter((s) => s.chord && !s.chord.single && s.m >= i && s.m <= j);
+      let sMaj = 0, sMin = 0;
+      region.forEach((s, k) => {
+        const len = s.t1 - s.t0;
+        const edge = k === 0 || k === region.length - 1 ? 2 : 1;
+        const q = qualOf(s.chord.type);
+        if (s.chord.root === majT && q === 'M') sMaj += len * edge;
+        if (s.chord.root === minT && q === 'm') sMin += len * edge;
+        // dominante della minore (maggiore, con la sensibile alzata): III maggiore della relativa
+        if (s.chord.root === mod(minT + 7) && q === 'M') sMin += len * 0.5;
+      });
+      if (keys[i].mode !== 'major' || sMin > sMaj * 1.15) minor = sMin > sMaj;
+    }
+    const key = { tonic: (minor ? MIN_T : MAJ_T)[f], minor, written: !!keys[i].mode && keys[i].mode !== 'none' };
+    for (let k = i; k <= j; k++) out[k] = key;
+    i = j + 1;
+  }
+  return out;
+}

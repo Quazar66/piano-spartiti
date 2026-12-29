@@ -33,6 +33,10 @@ Solo HTML + JavaScript, nessuna compilazione.
   fondamentale, primo/secondo/terzo rivolto o basso estraneo), le note dell'accordo con la loro funzione
   (fondamentale, terza, quinta, settima…), **come è suonato** in quel punto (note di ogni mano, insieme o
   arpeggiato) e le note estranee (passaggio, volta). ◀ ▶ passano da un accordo all'altro, 🔊 lo fa ascoltare.
+  Accanto alla sigla c'è il **grado** nella tonalità (dall'armatura; maggiore o relativa minore dedotta dagli
+  accordi): numeri romani con la cifratura del rivolto (I, vi6, V7, V6/5, ii4/3…), la funzione (tonica,
+  sottodominante, dominante, sottotonica…), le **dominanti secondarie** (V7/IV, V/V…) e la **sesta napoletana**
+  (♭II6); gli accordi con note fuori tonalità sono segnalati come prestito o modulazione.
   È un'analisi automatica: nei passaggi ambigui (poche note, melodia sola) va presa come suggerimento.
 - **🏠 Inizio**: torna alla schermata iniziale (aprire o convertire un altro spartito) senza perdere il brano:
   con **▶ Torna a…** si riprende dal punto in cui eri.
